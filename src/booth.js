@@ -1,57 +1,9 @@
 import { ExpressionGestures } from './expressions.js'
 import { HandPoseHold } from './hands.js'
+import { invitations, isHandAction, opening, reactions } from './invitations.js'
 import { clamp, mix, pt } from './math.js'
 
 const sessionSeconds = 60
-const opening = { mood: 'wink', line: '欸，看我。你也眨一个？' }
-const idleInvitations = [
-  { mood: 'tilt', line: '我歪这边。你歪哪边？', direction: -1 },
-  { mood: 'peek', line: '等一下。我假装没在看你。', direction: 1 },
-  { mood: 'wink', line: '再试试这只？' },
-  { mood: 'stare', line: '那就比谁先笑。' }
-]
-const handInvitations = {
-  peace: { handPose: 'peace', mood: 'peek', line: '手放脸旁，比个耶？', direction: 1 },
-  cheek: { handPose: 'cheek', mood: 'stare', line: '一只手托住脸颊，假装在等人。' },
-  flower: { handPose: 'flower', mood: 'stare', line: '两只手一起捧脸，像朵花那样。' }
-}
-const reactions = {
-  smile: { label: '刚笑出来', replies: [
-    { line: '欸，笑了。', next: { mood: 'peek', line: '我看别处。你再笑一次，我假装不知道。', direction: 1 } },
-    {
-      line: '刚才明明快憋住了。',
-      next: { mood: 'stare', line: '换我憋着。你盯住我。' },
-      withHands: { ...handInvitations.flower, line: '笑着捧一下脸？我想看你开朵花。' }
-    },
-    { line: '行，我先认输。', next: { mood: 'peek', line: '等我偷看一眼，你还在笑吗？', direction: -1 } }
-  ] },
-  wink: { label: '回眨', replies: [
-    { line: '你还真接住了。', next: { mood: 'wink', line: '接着，这只。' } },
-    {
-      line: '我们有暗号了。',
-      next: { mood: 'wink', line: '再换一边。' },
-      withHands: { ...handInvitations.peace, mood: 'wink', line: '我再换一只。你在脸旁比个耶？' }
-    }
-  ] },
-  tilt: { label: '歪头', replies: [
-    { line: '欸，你歪这边啊。', next: { mood: 'tilt', line: '这回我跟你。', direction: 1 } },
-    {
-      line: '学会了。',
-      next: { mood: 'tilt', line: '那换另一边？', direction: -1 },
-      withHands: { ...handInvitations.cheek, line: '那换另一边？这回用手托住脸。' }
-    }
-  ] },
-  peace: { label: '脸旁比耶', replies: [
-    { line: '这个耶我接住了。', next: { ...handInvitations.cheek, line: '换个样子。一只手托腮，假装在等人。' } }
-  ] },
-  cheek: { label: '单手托腮', replies: [
-    { line: '欸，像在等我先开口。', next: { ...handInvitations.flower, line: '再借我另一只手。两手捧脸，开朵花？' } }
-  ] },
-  flower: { label: '双手捧脸', replies: [
-    { line: '好，花开了。', next: { mood: 'wink', line: '花开了会眨眼吗？我先来。' } }
-  ] }
-}
-
 function inFrame(face) {
   return face && face.height >= 0.15 && face.height <= 0.87 &&
     face.x > 0.14 && face.x < 0.86 && face.y > 0.15 && face.y < 0.84 &&
@@ -83,6 +35,7 @@ export class PhotoBooth {
     this.responseAfter = -1
     this.lastSample = null
     this.invalidFor = 0
+    this.queuedWink = null
     this.clearPresence()
   }
 
@@ -97,6 +50,8 @@ export class PhotoBooth {
     this.winkHold = 0
     this.elapsed = 0
     this.prompt = null
+    if (this.invitationShown) this.invitation = null
+    this.invitationShown = false
   }
 
   start(now, handsReady = false, fromHand = false) {
@@ -106,7 +61,10 @@ export class PhotoBooth {
     this.active = true
     this.recentGames = []
     this.handDueAt = now + 3.5
-    this.invitation = handsReady && !fromHand ? this.pickInvitation(true) : opening
+    this.completed = new Set()
+    this.reoffered = new Set()
+    this.offers = new Map()
+    this.setInvitation(handsReady && !fromHand ? this.pickInvitation(true) : opening)
     this.lastWinkSide = 1
     this.replies = Object.fromEntries(Object.keys(reactions).map(gesture => [gesture, 0]))
     this.elapsed = 0
@@ -123,37 +81,51 @@ export class PhotoBooth {
     this.invitation = invitation
     this.elapsed = 0
     this.prompt = null
+    this.invitationShown = false
   }
 
-  lastTwoAreHands() {
-    return this.recentGames.length === 2 && this.recentGames.every(key => Object.hasOwn(handInvitations, key))
+  pickInvitation(handsReady, preferHands = false, reply = null) {
+    const eligible = invitations.filter(({ action, handPose }) => !this.reoffered.has(action) && (!handPose || handsReady))
+    const unfinished = eligible.filter(({ action }) => !this.completed.has(action))
+    let options = unfinished.length ? unfinished : eligible
+    if (!options.length) return null
+
+    const twoHands = this.recentGames.length === 2 && this.recentGames.every(isHandAction)
+    const twoFaces = this.recentGames.length === 2 && this.recentGames.every(action => !isHandAction(action))
+    const family = twoHands ? false : preferHands || twoFaces ? true : null
+    const matching = options.filter(({ handPose }) => Boolean(handPose) === family)
+    if (matching.length) options = matching
+
+    const fresh = options.filter(({ action }) => !this.recentGames.includes(action))
+    if (fresh.length) options = fresh
+    const leastOffered = Math.min(...options.map(({ action }) => this.offers.get(action) ?? 0))
+    const choices = options.filter(({ action }) => (this.offers.get(action) ?? 0) === leastOffered)
+    if (reply && choices.some(({ action }) => action === reply.action)) return reply
+    return choices[Math.floor(Math.random() * choices.length)]
   }
 
-  pickInvitation(handsReady, preferHands = false) {
-    const handOptions = Object.values(handInvitations).filter(invitation => !this.recentGames.includes(invitation.handPose))
-    const faceOptions = idleInvitations.filter(invitation => !this.recentGames.includes(invitation.mood))
-    const twoFaces = this.recentGames.length === 2 && this.recentGames.every(key => !Object.hasOwn(handInvitations, key))
-    const options = !handsReady || this.lastTwoAreHands() ? faceOptions
-      : preferHands || twoFaces ? handOptions : [...faceOptions, ...handOptions]
-    return options[Math.floor(Math.random() * options.length)]
+  winkBack(now) {
+    const side = this.lastWinkSide = 1 - this.lastWinkSide
+    const currentWinkEnds = this.winkSide === null ? now : this.blinkAt + 0.57
+    this.queuedWink = { side, at: Math.max(now + 0.13, currentWinkEnds + 0.05) }
   }
 
   playPrompt(now) {
     const invitation = this.invitation
-    const prompt = this.elapsed < 3.5 ? invitation.line : ''
+    const prompt = invitation && this.elapsed < 3.5 ? invitation.line : ''
     if (prompt === this.prompt) return
     this.prompt = prompt
-    this.mood = invitation.mood
-    this.direction = invitation.direction ?? 0
+    this.mood = invitation?.mood ?? 'idle'
+    this.direction = invitation?.direction ?? 0
     this.say(prompt, this.mood)
     if (!prompt) return
-    this.recentGames = [invitation.handPose ?? this.mood, ...this.recentGames].slice(0, 2)
+    this.invitationShown = true
+    const { action } = invitation
+    if (this.completed.has(action)) this.reoffered.add(action)
+    this.offers.set(action, (this.offers.get(action) ?? 0) + 1)
+    this.recentGames = [action, ...this.recentGames].slice(0, 2)
     if (invitation.handPose) this.handDueAt = now + 11
-    if (this.mood === 'wink') {
-      this.winkSide = this.lastWinkSide = 1 - this.lastWinkSide
-      this.blinkAt = now + 0.13
-      this.nextBlink = now + 3.8
-    }
+    if (this.mood === 'wink') this.winkBack(now)
   }
 
   update(face, now, handsReady = false) {
@@ -185,8 +157,7 @@ export class PhotoBooth {
     this.invalidFor = 0
     this.presence += dt
     this.neutral ??= face.roll
-    const headTilt = face.roll - this.neutral
-    const tilt = Math.abs(headTilt)
+    const tilt = Math.abs(face.roll - this.neutral)
     const left = face.scores.eyeBlinkLeft ?? 0
     const right = face.scores.eyeBlinkRight ?? 0
     const eyesOpen = Math.max(left, right) < 0.43
@@ -212,42 +183,43 @@ export class PhotoBooth {
       return
     }
 
-    const handsDue = handsReady && !this.invitation.handPose && now >= this.handDueAt
+    if (this.invitation?.handPose && !handsReady) this.setInvitation(this.pickInvitation(false))
+    const handsDue = handsReady && !this.invitation?.handPose && now >= this.handDueAt &&
+      invitations.some(({ action, handPose }) => handPose && !this.completed.has(action))
     if (now >= this.coolUntil) {
-      if (handsDue && (this.prompt === null || this.elapsed >= 1.4)) this.setInvitation(this.pickInvitation(true, true))
+      if (this.prompt === null && !this.invitation) this.setInvitation(this.pickInvitation(handsReady, handsDue))
+      else if (handsDue && (this.prompt === null || this.elapsed >= 1.4)) {
+        const next = this.pickInvitation(handsReady, true, this.invitation)
+        if (next !== this.invitation) this.setInvitation(next)
+      }
       this.elapsed += dt
       this.playPrompt(now)
     }
     if (now < this.responseAfter) return
 
     let gesture = eyesOpen ? this.hands.take(sample) : null
-    const placingHands = this.invitation.handPose && (this.elapsed < 1.6 ||
+    const placingHands = this.invitation?.handPose && (this.elapsed < 1.6 ||
       this.hands.candidate && this.hands.candidate !== this.hands.held)
     if (!gesture && !placingHands) {
-      if (cue === 'smile' && eyesOpen) gesture = 'smile'
+      if (eyesOpen && Object.hasOwn(reactions, cue)) gesture = cue
       else if (!wasWinking && this.winkHold >= 0.10) gesture = 'wink'
-      else if (!this.invitation.handPose && !wasHoldingTilt && this.tiltHold >= 0.25 && eyesOpen) gesture = 'tilt'
+      else if (!this.invitation?.handPose && !wasHoldingTilt && this.tiltHold >= 0.25 && eyesOpen) gesture = 'tilt'
     }
     if (!gesture) {
-      if (this.elapsed >= 6.5) this.setInvitation(this.pickInvitation(handsReady))
+      if (this.invitation && this.elapsed >= 6.5) this.setInvitation(this.pickInvitation(handsReady))
       return
     }
 
-    const { label, replies } = reactions[gesture]
-    const reply = replies[this.replies[gesture] % replies.length]
-    let next = handsReady && reply.withHands ? reply.withHands : reply.next
-    // 定期把手势带进来，即使对方一直在接脸部动作。
-    if (handsDue && !next.handPose) next = this.pickInvitation(true, true)
-    else if (next.handPose && this.lastTwoAreHands()) next = this.pickInvitation(false)
-    else if (gesture === 'tilt' && next.mood === 'tilt') next = { ...next, direction: Math.sign(headTilt) * next.direction }
-    this.capture(label)
+    const { label, lines, next, withHands } = reactions[gesture]
+    if (this.capture(label)) this.completed.add(gesture)
+    if (gesture === 'wink') this.winkBack(now)
 
     this.mood = 'caught'
-    this.say(reply.line, this.mood)
+    this.say(lines[this.replies[gesture] % lines.length], this.mood)
     this.replies[gesture] += 1
     this.responseAfter = now + 0.9
     this.coolUntil = now + 1.3
-    this.setInvitation(next)
+    this.setInvitation(this.pickInvitation(handsReady, handsDue, handsReady && withHands ? withHands : next))
   }
 
   pose(now, reducedMotion) {
@@ -260,9 +232,15 @@ export class PhotoBooth {
       : face ? pt((0.5 - face.x) * 3, (face.y - 0.5) * 2.8) : pt(0.12, 0.02)
     const tilt = this.mood === 'tilt' ? 0.23 * this.direction : clamp(face?.roll ?? 0, -0.5, 0.5) * 0.19
     this.angle = mix(this.angle, tilt, weight)
-    this.lid = mix(this.lid, this.mood === 'caught' ? 0.65 : this.mood === 'stare' ? 1.12 : 0.98, weight)
+    const targetLid = this.mood === 'caught' || this.mood === 'stern' ? 0.65 : this.mood === 'stare' ? 1.12 : 0.98
+    this.lid = mix(this.lid, targetLid, weight)
     this.tint = mix(this.tint, this.mood === 'caught' ? 0.51 : 0, weight)
-    if (now >= this.nextBlink) {
+    if (this.queuedWink && now >= this.queuedWink.at) {
+      this.winkSide = this.queuedWink.side
+      this.blinkAt = now
+      this.nextBlink = now + 3.8
+      this.queuedWink = null
+    } else if (now >= this.nextBlink && !this.queuedWink) {
       this.winkSide = null
       this.blinkAt = now
       this.nextBlink = now + 3.4 + Math.random() * 2

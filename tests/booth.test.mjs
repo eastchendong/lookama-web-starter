@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PhotoBooth } from '../src/booth.js'
+import { invitations } from '../src/invitations.js'
 
 function session() {
   const photos = []
   const lines = []
-  const moods = []
+  const actions = []
   let time = 0
   let finished = 0
   const booth = new PhotoBooth({
     say(line, mood) {
       lines.push(line)
-      if (line) moods.push(mood)
+      if (line && mood !== 'idle' && mood !== 'caught') actions.push(booth.invitation?.action)
     },
     finish() { finished++ },
     capture(label) { photos.push(label); return true }
@@ -25,7 +26,7 @@ function session() {
       assert.ok(Number.isFinite(booth.pose(time, false).tilt))
     }
   }
-  return { booth, photos, lines, moods, play, start: () => booth.start(time), now: () => time, finished: () => finished }
+  return { booth, photos, lines, actions, play, start: () => booth.start(time), now: () => time, finished: () => finished }
 }
 
 const wink = { scores: { eyeBlinkLeft: .87, eyeBlinkRight: .08 } }
@@ -81,13 +82,13 @@ test('lost tracking, closed eyes and repeated video frames cannot trigger a port
 })
 
 test('the booth rotates invitations throughout the minute without taking a timed portrait', () => {
-  const { photos, moods, play, start, finished } = session()
+  const { photos, actions, play, start, finished } = session()
   start()
   play(25)
-  assert.ok(new Set(moods).size >= 3)
-  for (let i = 2; i < moods.length; i++) {
-    assert.notEqual(moods[i], moods[i - 1])
-    assert.notEqual(moods[i], moods[i - 2])
+  assert.ok(new Set(actions).size >= 3)
+  for (let i = 2; i < actions.length; i++) {
+    assert.notEqual(actions[i], actions[i - 1])
+    assert.notEqual(actions[i], actions[i - 2])
   }
   assert.deepEqual(photos, [])
   assert.equal(finished(), 0)
@@ -116,41 +117,33 @@ test('more than three shots fit in a minute, then time expires even without live
   assert.equal(finished(), 1)
 })
 
-test('the same opening branches into another wink, playful teasing, or mirrored tilt', () => {
-  const winking = session()
-  winking.start()
-  winking.play(1)
-  const firstSide = winking.booth.lastWinkSide
-  winking.play(.25, wink)
-  winking.play(1.7)
-  assert.equal(winking.lines.at(-1), '接着，这只。')
-  assert.equal(winking.booth.lastWinkSide, 1 - firstSide)
-  winking.play(.25, wink)
-  winking.play(1.7)
-  assert.equal(winking.lines.at(-1), '再换一边。')
-  assert.equal(winking.booth.lastWinkSide, firstSide)
+test('a wink is returned immediately, then a fresh pose is offered', () => {
+  const { booth, lines, play, start } = session()
+  start()
+  play(1)
+  const firstSide = booth.lastWinkSide
+  play(.25, wink)
+  play(1.7)
+  assert.equal(booth.lastWinkSide, 1 - firstSide)
+  assert.equal(booth.invitation.action, 'browsUp')
+  assert.match(lines.at(-1), /眉毛/)
+})
 
-  const laughing = session()
-  laughing.start()
-  laughing.play(1)
-  laughing.play(.45, smile)
-  laughing.play(1.7)
-  assert.equal(laughing.lines.at(-1), '我看别处。你再笑一次，我假装不知道。')
-  laughing.play(.45, smile)
-  laughing.play(1.7)
-  assert.equal(laughing.lines.at(-1), '换我憋着。你盯住我。')
-
-  const tilting = session()
-  tilting.start()
-  tilting.play(1)
-  tilting.play(.4, { roll: .24 })
-  tilting.play(1.7)
-  assert.equal(tilting.lines.at(-1), '这回我跟你。')
-  assert.ok(tilting.booth.angle > 0)
+test('new expressions are captured with distinct labels', () => {
+  const { photos, play, start } = session()
+  start()
+  for (const scores of [
+    { browInnerUp: .73 }, { jawOpen: .72, eyeWideLeft: .55, eyeWideRight: .57 },
+    { mouthPucker: .8 }, { browDownLeft: .77, browDownRight: .74 }
+  ]) {
+    play(1.7)
+    play(.6, { scores })
+  }
+  assert.deepEqual(photos, ['挑眉', '张嘴惊讶', '嘟嘴', '皱眉'])
 })
 
 test('a new hand pose triggers a shot and leads to a different hand invitation', () => {
-  const { photos, lines, play, start } = session()
+  const { booth, photos, lines, play, start } = session()
   start()
   play(1, {}, null)
   play(2, {}, 'peace')
@@ -162,14 +155,15 @@ test('a new hand pose triggers a shot and leads to a different hand invitation',
   assert.ok(lines.includes('再借我另一只手。两手捧脸，开朵花？'))
   play(2, {}, 'flower')
   assert.deepEqual(photos, ['脸旁比耶', '单手托腮', '双手捧脸'])
-  assert.ok(lines.includes('花开了会眨眼吗？我先来。'))
+  assert.ok(lines.includes('好，花开了。'))
+  assert.ok(!booth.invitation.handPose)
 })
 
 test('hand invitations appear early even when nobody responds', () => {
   const { booth, photos, play, start } = session()
   start()
   play(4, {}, null)
-  assert.ok(['peace', 'cheek', 'flower'].includes(booth.invitation.handPose))
+  assert.equal(booth.invitation.handPose, true)
   assert.deepEqual(photos, [])
 })
 
@@ -178,7 +172,7 @@ test('the early hand invitation survives alternating face responses', () => {
   start()
   play(.9, {}, null)
   play(.25, wink, null)
-  play(1.5, {}, null)
+  play(3.1, {}, null)
   play(.45, smile, null)
   play(1.8, {}, null)
   assert.deepEqual(photos, ['回眨', '刚笑出来'])
@@ -215,15 +209,46 @@ test('quiet prompts mix both gesture families without a third in a row', () => {
   }
 })
 
-test('repeated facial play can turn into a hand invitation without an idle interval', () => {
-  const { booth, lines, play, start } = session()
+test('the same completed action is offered only once more and only after fresh ones', () => {
+  const { booth, photos, play, start } = session()
   start()
   play(1, {}, null)
-  play(.25, wink, null)
+  play(.7, {}, 'peace')
+  assert.deepEqual(photos, ['脸旁比耶'])
+
+  const peaceAgain = { ...invitations.find(({ action }) => action === 'peace'), line: '再试一次剪刀手。' }
+  assert.notEqual(booth.pickInvitation(true, true, peaceAgain).action, 'peace')
+
+  for (const invitation of invitations) {
+    booth.completed.add(invitation.action)
+    if (invitation.action !== 'peace') booth.reoffered.add(invitation.action)
+  }
+  const lastOffer = booth.pickInvitation(true, false, peaceAgain)
+  // Scheduling a prompt does not spend a repeat. Actually showing the prompt does.
+  assert.equal(booth.pickInvitation(true).action, 'peace')
+  booth.setInvitation(lastOffer)
   play(1.7, {}, null)
-  const lastSide = booth.lastWinkSide
-  play(.25, wink, null)
-  play(1.7, {}, null)
-  assert.equal(booth.lastWinkSide, 1 - lastSide)
-  assert.equal(lines.at(-1), '我再换一只。你在脸旁比个耶？')
+  assert.equal(booth.offers.get('peace'), 1)
+  play(.5, null)
+  play(8, {}, null)
+  assert.equal(booth.offers.get('peace'), 1)
+  assert.equal(booth.pickInvitation(true), null)
+
+  booth.reset()
+  start()
+  assert.equal(booth.completed.size, 0)
+  assert.equal(booth.reoffered.size, 0)
+})
+
+test('every action shares a single repeat budget across prompt variants', () => {
+  for (const invitation of invitations) {
+    const { booth, play, start } = session()
+    start()
+    booth.completed = new Set(invitations.map(({ action }) => action))
+    booth.reoffered = new Set(invitations.map(({ action }) => action).filter(action => action !== invitation.action))
+    booth.setInvitation({ ...invitation, line: '再来一次。' })
+    play(.5, {}, null)
+    assert.ok(booth.reoffered.has(invitation.action), invitation.action)
+    assert.equal(booth.pickInvitation(true, false, invitation), null, invitation.action)
+  }
 })

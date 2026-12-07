@@ -14,6 +14,11 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 在镜头前把剪刀手放到脸旁即可开拍，也可以用「开始拍摄」或歪头再摆正。拍摄时，眼睛会混着邀请你比耶、托腮、捧脸、单眼眨或憋笑。它会根据你刚才做的动作接话，同时隔一会儿带出另一类动作。拍摄期间可以随时做这些手势。把脸、手腕和手指留在镜头里，动作稍停一下就会抓拍。
 
+- 手势包括脸旁比耶、单手托腮、双手捧脸、竖大拇指、举掌打招呼、竖食指和双手比心。
+- 表情与姿态包括单眼眨、微笑、歪头、挑眉、张嘴做惊讶脸、嘟嘴和皱眉。
+
+动作抓拍成功后，下一次会优先邀请还没做过的动作。同一轮中，已经成功的动作最多再邀请一次。主动做出同样的动作仍然可以抓拍。每轮开始时会重新计数。
+
 可以随时隐藏镜像预览或关闭摄像头。一分钟到就结束拍摄并进入选片，也可以主动提前结束。点击照片即可保存 JPEG。「再拍一组」会保留前一组。视频分析和照片生成都在浏览器本地完成。候选照片暂存在当前页面里，刷新或关闭页面后会消失。
 
 ## 课堂可以验证什么
@@ -26,11 +31,14 @@ python3 -m http.server 8000 --bind 127.0.0.1
 ## 从哪里改
 
 - `src/booth.js` 管理互动回合、抓拍条件和眼睛的表演。
+- `src/invitations.js` 保存动作库、邀请和接话。
 - `src/expressions.js` 从连续视频帧识别眨眼、微笑和眉部动作。
 - `src/hands.js` 用手部关键点和脸框判断手放在哪里，并确认动作已经摆稳。
 - `src/camera.js` 在浏览器运行 MediaPipe Face Landmarker 和 Gesture Recognizer，从原始视频帧生成 JPEG。
 - `src/main.js` 连接摄像头、画布、气泡和本地选片页。`src/eyes.js` 和 `src/look.js` 负责眼睛绘制与视线缓动。
 
 手部姿势参考了公开整理里的单手托腮和脸旁比耶。[PopDaily 收录的小红书素材](https://popdaily.com/my/article/195674) · [脸旁手势示例](https://k.sina.cn/article_7453035901_1bc3c4d7d00100shcx.html)
+
+扩充版也参考了照相亭姿势里的竖拇指、双手比心、挑眉和夸张惊讶脸。[单人照相亭姿势](https://photobooth.joelin.cc/en/guide/photobooth-poses/) · [Wimo 姿势库](https://www.wimouniv.com/en/photo-pose)
 
 基于 [Lookama 工作坊原版](https://github.com/yate-ge/lookama-web-starter)。代码使用 MIT 许可。浏览器从 `vendor/mediapipe/` 加载运行库、[人脸模型](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)和[手势模型](https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task)。许可信息见该目录。

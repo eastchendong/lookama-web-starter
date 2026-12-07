@@ -16,25 +16,53 @@ function atCheek(points, face) {
   return nearJaw.length >= 2 ? Math.sign(side) : 0
 }
 
+const handGestures = {
+  Victory: { pose: 'peace', tip: 8 },
+  Thumb_Up: { pose: 'thumbsUp', tip: 4 },
+  Open_Palm: { pose: 'palm', tip: 9 },
+  Pointing_Up: { pose: 'point', tip: 8 }
+}
+
+function handHeart([a, b], face) {
+  if (!b) return false
+  const together = (index, maxX, maxY) => Math.abs(a[index].x - b[index].x) < maxX * face.width &&
+    Math.abs(a[index].y - b[index].y) < maxY * face.height
+  const centerX = (a[4].x + b[4].x) / 2
+  const centerY = (a[4].y + b[4].y) / 2
+  const indexY = (a[8].y + b[8].y) / 2
+  return together(4, 0.29, 0.18) && together(8, 0.29, 0.18) &&
+    centerY - indexY > 0.12 * face.height && centerY - indexY < 0.56 * face.height &&
+    Math.abs(centerX - face.x) < 0.52 * face.width && indexY > face.y + 0.14 * face.height &&
+    a[0].y > indexY && b[0].y > indexY &&
+    (a[0].x - centerX) * (b[0].x - centerX) < 0 && Math.abs(a[0].x - b[0].x) > 0.56 * face.width
+}
+
 export function classifyHandPose(result, face) {
+  if (handHeart(result.landmarks, face)) return 'heart'
   const cheeks = new Set()
-  let peace = false
+  let best = null
   for (const [index, points] of result.landmarks.entries()) {
-    const victory = result.gestures[index]?.some(gesture =>
-      gesture.categoryName === 'Victory' && gesture.score >= 0.55)
-    if (victory) {
-      const indexTip = points[8]
-      const middleTip = points[12]
-      const x = Math.abs((indexTip.x + middleTip.x) / 2 - face.x) / face.width
-      const y = ((indexTip.y + middleTip.y) / 2 - face.y) / face.height
-      peace ||= x >= 0.24 && x <= 1.45 && y >= -0.62 && y <= 0.49
-    } else {
+    const category = result.gestures[index]?.find(({ categoryName, score }) => handGestures[categoryName] && score >= 0.55)
+    const named = category && handGestures[category.categoryName]
+    if (!named || named.pose === 'palm') {
       const cheek = atCheek(points, face)
-      if (cheek) cheeks.add(cheek)
+      if (cheek) {
+        cheeks.add(cheek)
+        continue
+      }
+    }
+    if (named) {
+      const tip = points[named.tip]
+      const x = Math.abs(tip.x - face.x) / face.width
+      const y = (tip.y - face.y) / face.height
+      const maxY = named.pose === 'peace' ? 0.49 : 0.92
+      if (x >= 0.23 && x <= 1.52 && y >= -0.69 && y <= maxY && (!best || category.score > best.score)) {
+        best = { pose: named.pose, score: category.score }
+      }
     }
   }
   if (cheeks.size === 2) return 'flower'
-  if (peace) return 'peace'
+  if (best) return best.pose
   return cheeks.size === 1 ? 'cheek' : null
 }
 

@@ -55,9 +55,15 @@ export class ExpressionGestures {
     const eye = this.eyeEvent(s.eyeBlinkLeft ?? 0, s.eyeBlinkRight ?? 0, time)
     const smile = ((s.mouthSmileLeft ?? 0) + (s.mouthSmileRight ?? 0)) / 2
     const brows = Math.min(s.browDownLeft ?? 0, s.browDownRight ?? 0)
-    const raised = s.browInnerUp ?? 0
+    const outerBrows = Math.min(s.browOuterUpLeft ?? 0, s.browOuterUpRight ?? 0)
+    const raised = Math.max(s.browInnerUp ?? 0, outerBrows)
+    const jaw = s.jawOpen ?? 0
+    const wide = ((s.eyeWideLeft ?? 0) + (s.eyeWideRight ?? 0)) / 2
+    const pucker = s.mouthPucker ?? 0
     let cue = null
-    if (smile > (this.held === 'smile' ? 0.28 : 0.49)) cue = 'smile'
+    if (jaw > (this.held === 'gasp' ? 0.34 : 0.49) && Math.max(raised, wide) > 0.25 && smile < 0.34) cue = 'gasp'
+    else if (pucker > (this.held === 'pout' ? 0.38 : 0.59) && jaw < 0.31 && smile < 0.33) cue = 'pout'
+    else if (smile > (this.held === 'smile' ? 0.28 : 0.49)) cue = 'smile'
     else if (brows > (this.held === 'furrow' ? 0.31 : 0.56)) cue = 'furrow'
     else if (raised > (this.held === 'browsUp' ? 0.32 : 0.58)) cue = 'browsUp'
 
