@@ -17,10 +17,11 @@ function session() {
     capture(label) { photos.push(label); return true }
   })
   const frame = { x: .5, y: .45, width: .27, height: .41, roll: 0, scores: {} }
-  function play(seconds, changes = {}) {
+  function play(seconds, changes = {}, handPose) {
     for (let i = 0; i < Math.round(seconds * 30); i++) {
       time += 1 / 30
-      booth.update(changes ? { ...frame, sampleTime: time, ...changes } : null, time)
+      const handSample = handPose === undefined ? undefined : { pose: handPose, sampleTime: time }
+      booth.update(changes ? { ...frame, sampleTime: time, handSample, ...changes } : null, time, handSample !== undefined)
       assert.ok(Number.isFinite(booth.pose(time, false).tilt))
     }
   }
@@ -146,4 +147,41 @@ test('the same opening branches into another wink, playful teasing, or mirrored 
   tilting.play(1.7)
   assert.equal(tilting.lines.at(-1), '这回我跟你。')
   assert.ok(tilting.booth.angle > 0)
+})
+
+test('a new hand pose triggers a shot and leads to a different hand invitation', () => {
+  const { photos, lines, play, start } = session()
+  start()
+  play(1, {}, null)
+  play(2, {}, 'peace')
+  assert.deepEqual(photos, ['脸旁比耶'])
+  assert.ok(lines.includes('换个样子。一只手托腮，假装在等人。'))
+  play(.4, { roll: .25 }, null)
+  assert.deepEqual(photos, ['脸旁比耶'])
+  play(2, {}, 'cheek')
+  assert.ok(lines.includes('再借我另一只手。两手捧脸，开朵花？'))
+  play(2, {}, 'flower')
+  assert.deepEqual(photos, ['脸旁比耶', '单手托腮', '双手捧脸'])
+  assert.ok(lines.includes('换个剪刀手。你比耶，我眨眼。'))
+})
+
+test('the first quiet interval introduces a hand pose when the model is ready', () => {
+  const { booth, photos, play, start } = session()
+  start()
+  play(7, {}, null)
+  assert.ok(['peace', 'cheek', 'flower'].includes(booth.invitation.handPose))
+  assert.deepEqual(photos, [])
+})
+
+test('repeated facial play can turn into a hand invitation without an idle interval', () => {
+  const { booth, lines, play, start } = session()
+  start()
+  play(1, {}, null)
+  play(.25, wink, null)
+  play(1.7, {}, null)
+  const lastSide = booth.lastWinkSide
+  play(.25, wink, null)
+  play(1.7, {}, null)
+  assert.equal(booth.lastWinkSide, 1 - lastSide)
+  assert.equal(lines.at(-1), '我再换一只。你在脸旁比个耶？')
 })

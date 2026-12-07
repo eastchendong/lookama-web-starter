@@ -191,7 +191,8 @@ function frame(now) {
     const time = now / 1000
     if (camera.running) {
       const wasActive = booth.active
-      booth.update(camera.detect(now)[0], time)
+      const face = camera.detect(now, booth.active)[0]
+      booth.update(face, time, camera.handsReady)
       if (wasActive !== booth.active) syncControls()
       if (booth.active) updateTimer(time)
     }

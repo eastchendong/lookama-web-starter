@@ -1,4 +1,5 @@
 import { ExpressionGestures } from './expressions.js'
+import { HandPoseHold } from './hands.js'
 import { clamp, mix, pt } from './math.js'
 
 const sessionSeconds = 60
@@ -9,19 +10,45 @@ const idleInvitations = [
   { mood: 'wink', line: '再试试这只？' },
   { mood: 'stare', line: '那就比谁先笑。' }
 ]
+const handInvitations = {
+  peace: { handPose: 'peace', mood: 'peek', line: '手放脸旁，比个耶？', direction: 1 },
+  cheek: { handPose: 'cheek', mood: 'tilt', line: '用一只手托住脸，歪过来一点。', direction: -1 },
+  flower: { handPose: 'flower', mood: 'stare', line: '两只手一起捧脸，像朵花那样。' }
+}
 const reactions = {
   smile: { label: '刚笑出来', replies: [
     { line: '欸，笑了。', next: { mood: 'peek', line: '我看别处。你再笑一次，我假装不知道。', direction: 1 } },
-    { line: '刚才明明快憋住了。', next: { mood: 'stare', line: '换我憋着。你盯住我。' } },
+    {
+      line: '刚才明明快憋住了。',
+      next: { mood: 'stare', line: '换我憋着。你盯住我。' },
+      withHands: { ...handInvitations.flower, line: '笑着捧一下脸？我想看你开朵花。' }
+    },
     { line: '行，我先认输。', next: { mood: 'peek', line: '等我偷看一眼，你还在笑吗？', direction: -1 } }
   ] },
   wink: { label: '回眨', replies: [
     { line: '你还真接住了。', next: { mood: 'wink', line: '接着，这只。' } },
-    { line: '我们有暗号了。', next: { mood: 'wink', line: '再换一边。' } }
+    {
+      line: '我们有暗号了。',
+      next: { mood: 'wink', line: '再换一边。' },
+      withHands: { ...handInvitations.peace, mood: 'wink', line: '我再换一只。你在脸旁比个耶？' }
+    }
   ] },
   tilt: { label: '歪头', replies: [
     { line: '欸，你歪这边啊。', next: { mood: 'tilt', line: '这回我跟你。', direction: 1 } },
-    { line: '学会了。', next: { mood: 'tilt', line: '那换另一边？', direction: -1 } }
+    {
+      line: '学会了。',
+      next: { mood: 'tilt', line: '那换另一边？', direction: -1 },
+      withHands: { ...handInvitations.cheek, line: '那换另一边？这回用手托住脸。' }
+    }
+  ] },
+  peace: { label: '脸旁比耶', replies: [
+    { line: '这个耶我接住了。', next: { ...handInvitations.cheek, line: '换个样子。一只手托腮，假装在等人。' } }
+  ] },
+  cheek: { label: '单手托腮', replies: [
+    { line: '欸，像在等我先开口。', next: { ...handInvitations.flower, line: '再借我另一只手。两手捧脸，开朵花？' } }
+  ] },
+  flower: { label: '双手捧脸', replies: [
+    { line: '好，花开了。', next: { ...handInvitations.peace, mood: 'wink', line: '换个剪刀手。你比耶，我眨眼。' } }
   ] }
 }
 
@@ -33,6 +60,7 @@ function inFrame(face) {
 
 export class PhotoBooth {
   features = new ExpressionGestures()
+  hands = new HandPoseHold()
   lastFrame = null
   angle = 0
   lid = 1
@@ -60,6 +88,7 @@ export class PhotoBooth {
 
   clearPresence() {
     this.features.clear()
+    this.hands.clear()
     this.neutral = null
     this.presence = 0
     this.armed = false
@@ -75,9 +104,9 @@ export class PhotoBooth {
     this.responseAfter = now + 0.28
     this.active = true
     this.invitation = opening
-    this.recentMoods = []
+    this.recentGames = []
     this.lastWinkSide = 1
-    this.replies = { smile: 0, wink: 0, tilt: 0 }
+    this.replies = Object.fromEntries(Object.keys(reactions).map(gesture => [gesture, 0]))
     this.elapsed = 0
     this.prompt = null
     this.mood = 'idle'
@@ -94,8 +123,10 @@ export class PhotoBooth {
     this.prompt = null
   }
 
-  changeGame() {
-    const options = idleInvitations.filter(invitation => !this.recentMoods.includes(invitation.mood))
+  changeGame(handsReady) {
+    const handOptions = Object.values(handInvitations).filter(invitation => !this.recentGames.includes(invitation.handPose))
+    const faceOptions = idleInvitations.filter(invitation => !this.recentGames.includes(invitation.mood))
+    const options = handsReady && !this.invitation.handPose && handOptions.length ? handOptions : faceOptions
     this.setInvitation(options[Math.floor(Math.random() * options.length)])
   }
 
@@ -108,7 +139,7 @@ export class PhotoBooth {
     this.direction = invitation.direction ?? 0
     this.say(prompt, this.mood)
     if (!prompt) return
-    this.recentMoods = [this.mood, this.recentMoods[0]]
+    this.recentGames = [invitation.handPose ?? this.mood, this.recentGames[0]]
     if (this.mood === 'wink') {
       this.winkSide = this.lastWinkSide = 1 - this.lastWinkSide
       this.blinkAt = now + 0.13
@@ -116,7 +147,7 @@ export class PhotoBooth {
     }
   }
 
-  update(face, now) {
+  update(face, now, handsReady = false) {
     this.face = face
     if (this.active && now >= this.endsAt) {
       this.active = false
@@ -156,6 +187,7 @@ export class PhotoBooth {
     this.tiltHold = tilt > 0.18 ? this.tiltHold + dt : 0
     this.winkHold = oneClosed ? this.winkHold + dt : 0
     const cue = this.features.update(face)
+    this.hands.update(face.handSample)
 
     if (!this.active) {
       this.mood = 'idle'
@@ -172,21 +204,25 @@ export class PhotoBooth {
     }
     if (now < this.responseAfter) return
 
-    let gesture
-    if (cue === 'smile' && eyesOpen) gesture = 'smile'
-    else if (!wasWinking && this.winkHold >= 0.10) gesture = 'wink'
-    else if (!wasHoldingTilt && this.tiltHold >= 0.25 && eyesOpen) gesture = 'tilt'
+    let gesture = eyesOpen ? this.hands.take(sample) : null
+    const placingHands = this.invitation.handPose && this.hands.candidate && this.hands.candidate !== this.hands.held
+    if (!gesture && !placingHands) {
+      if (cue === 'smile' && eyesOpen) gesture = 'smile'
+      else if (!wasWinking && this.winkHold >= 0.10) gesture = 'wink'
+      else if (!this.invitation.handPose && !wasHoldingTilt && this.tiltHold >= 0.25 && eyesOpen) gesture = 'tilt'
+    }
     if (!gesture) {
-      if (this.elapsed >= 6.5) this.changeGame()
+      if (this.elapsed >= 6.5) this.changeGame(handsReady)
       return
     }
 
     const { label, replies } = reactions[gesture]
-    const { line, next } = replies[this.replies[gesture] % replies.length]
+    const reply = replies[this.replies[gesture] % replies.length]
+    const next = handsReady && reply.withHands ? reply.withHands : reply.next
     this.capture(label)
 
     this.mood = 'caught'
-    this.say(line, this.mood)
+    this.say(reply.line, this.mood)
     this.replies[gesture] += 1
     this.responseAfter = now + 0.9
     this.coolUntil = now + 1.3

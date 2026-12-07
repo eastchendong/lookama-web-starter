@@ -1,11 +1,14 @@
-// 摄像头人脸检测：MediaPipe Face Landmarker，模型和运行库都在 vendor/ 里，不需要联网下载。
+// 摄像头脸部和手部识别使用 vendor/ 中的 MediaPipe 模型。
 // 每帧返回检测到的人脸，坐标已归一化到 0–1（以画面左上角为原点，未镜像）。
 
-import { FaceLandmarker, FilesetResolver } from '../vendor/mediapipe/vision_bundle.mjs'
+import { FaceLandmarker, FilesetResolver, GestureRecognizer } from '../vendor/mediapipe/vision_bundle.mjs'
+import { classifyHandPose } from './hands.js'
 
 export class Camera {
   video = document.createElement('video')
   detector = null
+  handDetector = null
+  handSample = null
   faces = [] // 归一化的脸框、头部倾角，以及当前视频帧的表情分数
   lastTime = -1
 
@@ -32,6 +35,27 @@ export class Camera {
       numFaces: 1,
       outputFaceBlendshapes: true
     })
+    void this.loadHands(vision, stream)
+  }
+
+  async loadHands(vision, stream) {
+    try {
+      const detector = await GestureRecognizer.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: new URL('../vendor/mediapipe/models/gesture_recognizer.task', import.meta.url).href
+        },
+        runningMode: 'VIDEO',
+        numHands: 2
+      })
+      if (this.video.srcObject === stream) this.handDetector = detector
+      else detector.close()
+    } catch (error) {
+      console.warn('Hand tracking could not start.', error)
+    }
+  }
+
+  get handsReady() {
+    return this.handDetector !== null
   }
 
   get running() {
@@ -39,7 +63,7 @@ export class Camera {
   }
 
   // 在每一帧调用。视频没有新画面时沿用上一次的结果。
-  detect(now = performance.now()) {
+  detect(now = performance.now(), trackHands = false) {
     if (!this.detector || this.video.readyState < 2) return this.faces
     const time = this.video.currentTime
     if (time === this.lastTime) return this.faces
@@ -67,6 +91,22 @@ export class Camera {
         scores
       }
     })
+    const face = this.faces[0]
+    if (trackHands && face && this.handDetector) {
+      // 手势保持比眨眼长，降低手部推理频率，留出绘制和人脸识别的时间。
+      if (!this.handSample || time - this.handSample.sampleTime >= 0.075) {
+        try {
+          const result = this.handDetector.recognizeForVideo(this.video, now)
+          this.handSample = { pose: classifyHandPose(result, face), sampleTime: time }
+        } catch (error) {
+          this.handDetector.close()
+          this.handDetector = null
+          this.handSample = null
+          console.warn('Hand tracking stopped.', error)
+        }
+      }
+      face.handSample = this.handSample
+    } else this.handSample = null
     return this.faces
   }
 
@@ -87,6 +127,9 @@ export class Camera {
     this.video.srcObject = null
     this.detector?.close()
     this.detector = null
+    this.handDetector?.close()
+    this.handDetector = null
+    this.handSample = null
     this.faces = []
     this.lastTime = -1
   }

@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { classifyHandPose, HandPoseHold } from '../src/hands.js'
+
+const face = { x: .5, y: .45, width: .25, height: .4 }
+
+function hand(side, yOffset = 0) {
+  const points = Array.from({ length: 21 }, () => ({ x: .5 + side * .1, y: .58 + yOffset }))
+  points[0].y = .70 + yOffset
+  for (const tip of [8, 12, 16]) points[tip].y = .48 + yOffset
+  return points
+}
+
+test('face-relative position distinguishes face framing from hands elsewhere', () => {
+  const left = hand(-1)
+  const right = hand(1)
+  const victory = [{ categoryName: 'Victory', score: .9 }]
+  assert.equal(classifyHandPose({ landmarks: [left], gestures: [victory] }, face), 'peace')
+  assert.equal(classifyHandPose({ landmarks: [left], gestures: [[]] }, face), 'cheek')
+  assert.equal(classifyHandPose({ landmarks: [right, left], gestures: [[], []] }, face), 'flower')
+  assert.equal(classifyHandPose({ landmarks: [left, left], gestures: [[], []] }, face), 'cheek')
+  assert.equal(classifyHandPose({ landmarks: [hand(-1, .32)], gestures: [[]] }, face), null)
+  assert.equal(classifyHandPose({ landmarks: [hand(-1, .32)], gestures: [victory] }, face), null)
+})
+
+test('only fresh stable poses trigger, once per hold', () => {
+  const tracker = new HandPoseHold()
+  const put = (sampleTime, pose = 'peace') => tracker.update({ pose, sampleTime })
+  put(0.1)
+  put(0.2)
+  put(0.2)
+  assert.equal(tracker.take(0.4), null)
+  put(0.35)
+  assert.equal(tracker.take(0.36), 'peace')
+  assert.equal(tracker.take(0.37), null)
+  put(0.48, null)
+  put(0.69, null)
+  put(0.8)
+  put(1.03)
+  assert.equal(tracker.take(1.4), null)
+  put(1.2)
+  assert.equal(tracker.take(1.22), 'peace')
+})
