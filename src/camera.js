@@ -63,7 +63,7 @@ export class Camera {
   }
 
   // 在每一帧调用。视频没有新画面时沿用上一次的结果。
-  detect(now = performance.now(), trackHands = false) {
+  detect(now = performance.now(), shooting = false) {
     if (!this.detector || this.video.readyState < 2) return this.faces
     const time = this.video.currentTime
     if (time === this.lastTime) return this.faces
@@ -92,9 +92,9 @@ export class Camera {
       }
     })
     const face = this.faces[0]
-    if (trackHands && face && this.handDetector) {
+    if (face && this.handDetector) {
       // 手势保持比眨眼长，降低手部推理频率，留出绘制和人脸识别的时间。
-      if (!this.handSample || time - this.handSample.sampleTime >= 0.075) {
+      if (!this.handSample || time - this.handSample.sampleTime >= (shooting ? 0.075 : 0.16)) {
         try {
           const result = this.handDetector.recognizeForVideo(this.video, now)
           this.handSample = { pose: classifyHandPose(result, face), sampleTime: time }

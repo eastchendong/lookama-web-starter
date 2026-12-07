@@ -134,7 +134,7 @@ async function startCamera(startSet = false) {
     preview.style.setProperty('--max-preview-width', (21 * ratio) + 'svh')
     if (startSet) {
       const now = performance.now() / 1000
-      booth.start(now)
+      booth.start(now, camera.handsReady)
       updateTimer(now)
     }
   } catch (error) {
@@ -155,7 +155,7 @@ sessionToggle.addEventListener('click', () => {
   if (booth.active) showReview()
   else {
     const now = performance.now() / 1000
-    booth.start(now)
+    booth.start(now, camera.handsReady)
     updateTimer(now)
   }
   syncControls()

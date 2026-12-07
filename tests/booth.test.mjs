@@ -162,15 +162,55 @@ test('a new hand pose triggers a shot and leads to a different hand invitation',
   assert.ok(lines.includes('再借我另一只手。两手捧脸，开朵花？'))
   play(2, {}, 'flower')
   assert.deepEqual(photos, ['脸旁比耶', '单手托腮', '双手捧脸'])
-  assert.ok(lines.includes('换个剪刀手。你比耶，我眨眼。'))
+  assert.ok(lines.includes('花开了会眨眼吗？我先来。'))
 })
 
-test('the first quiet interval introduces a hand pose when the model is ready', () => {
+test('hand invitations appear early even when nobody responds', () => {
   const { booth, photos, play, start } = session()
   start()
-  play(7, {}, null)
+  play(4, {}, null)
   assert.ok(['peace', 'cheek', 'flower'].includes(booth.invitation.handPose))
   assert.deepEqual(photos, [])
+})
+
+test('the early hand invitation survives alternating face responses', () => {
+  const { booth, lines, play, start, photos } = session()
+  start()
+  play(.9, {}, null)
+  play(.25, wink, null)
+  play(1.5, {}, null)
+  play(.45, smile, null)
+  play(1.8, {}, null)
+  assert.deepEqual(photos, ['回眨', '刚笑出来'])
+  assert.ok(booth.invitation.handPose)
+  assert.equal(lines.at(-1), booth.invitation.line)
+})
+
+test('a peace sign in preview can start the minute without taking a photo', () => {
+  const { booth, photos, lines, play } = session()
+  play(1, {}, null)
+  assert.match(lines.at(-1), /比个耶/)
+  play(2, {}, 'peace')
+  assert.equal(booth.active, true)
+  assert.deepEqual(photos, [])
+})
+
+test('quiet prompts mix both gesture families without a third in a row', () => {
+  const { booth, play, start } = session()
+  start()
+  const lanes = []
+  let last
+  for (let i = 0; i < 116; i++) {
+    play(.5, {}, null)
+    if (!booth.prompt || booth.invitation === last) continue
+    last = booth.invitation
+    lanes.push(last.handPose ? 'hand' : 'face')
+  }
+  assert.ok(lanes.length >= 8)
+  assert.ok(lanes.includes('hand') && lanes.includes('face'))
+  for (let i = 2; i < lanes.length; i++) {
+    assert.ok(new Set(lanes.slice(i - 2, i + 1)).size > 1)
+  }
 })
 
 test('repeated facial play can turn into a hand invitation without an idle interval', () => {
