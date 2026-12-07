@@ -43,6 +43,26 @@ test('preview takes no photos, leaning and straightening starts a hands-free ses
   assert.equal(photos.length, 0)
 })
 
+test('the selected duration applies to the next round, including hands-free starts', () => {
+  const { booth, play, start, now, finished } = session()
+  booth.setDuration(47)
+  play(1, {}, null)
+  play(.5, {}, 'peace')
+  assert.equal(booth.secondsLeft(now()), 47)
+  booth.setDuration(90)
+  assert.equal(booth.secondsLeft(now()), 47)
+  play(47.5, null)
+  assert.equal(finished(), 1)
+
+  booth.reset()
+  start()
+  assert.equal(booth.secondsLeft(now()), 60)
+  booth.setDuration(0)
+  booth.reset()
+  start()
+  assert.equal(booth.secondsLeft(now()), 30)
+})
+
 test('wink and tilt can both trigger the shutter, and each gesture counts once', () => {
   const { booth, photos, play, start, finished } = session()
   start()

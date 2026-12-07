@@ -14,9 +14,13 @@ const cameraToggle = byId('camera-toggle')
 const previewToggle = byId('preview-toggle')
 const sessionToggle = byId('session-toggle')
 const sessionTime = byId('session-time')
+const durationSetting = byId('duration-setting')
+const duration = byId('duration')
 const review = byId('review')
 const studio = byId('studio')
 const photos = byId('photos')
+const filmstrip = byId('filmstrip')
+const shutterFlash = byId('shutter-flash')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
 const camera = new Camera()
@@ -30,6 +34,8 @@ let starting = false
 let previewWanted = true
 let geometry
 let bubbleMotion
+let flashMotion
+const flights = new Set()
 
 function say(text, mood) {
   if (text === line.textContent && speech.dataset.scene === mood) return
@@ -58,6 +64,7 @@ function syncControls() {
   sessionToggle.textContent = booth.active ? '结束拍摄' : '开始拍摄'
   sessionToggle.classList.toggle('primary', !booth.active)
   sessionTime.hidden = sessionToggle.hidden || !booth.active
+  durationSetting.hidden = starting || booth.active
   previewToggle.hidden = !on || reviewing
   preview.hidden = !on || !previewWanted || reviewing
   previewToggle.textContent = previewWanted ? '隐藏画面' : '显示画面'
@@ -72,6 +79,82 @@ function updateTimer(now) {
   const seconds = booth.secondsLeft(now)
   const text = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
   if (sessionTime.textContent !== text) sessionTime.textContent = text
+}
+
+function updateDuration() {
+  booth.setDuration(duration.valueAsNumber)
+  const text = booth.duration + ' 秒'
+  byId('duration-value').value = text
+  duration.setAttribute('aria-valuetext', text)
+}
+
+function cancelFlights() {
+  for (const flight of flights) flight.cancel()
+}
+
+function clearFilmstrip() {
+  cancelFlights()
+  filmstrip.replaceChildren()
+  filmstrip.hidden = true
+  studio.classList.remove('with-filmstrip')
+}
+
+function startRound(now) {
+  booth.start(now, camera.handsReady)
+  clearFilmstrip()
+  updateTimer(now)
+}
+
+function flashShutter() {
+  flashMotion?.cancel()
+  const quiet = reducedMotion.matches
+  shutterFlash.classList.toggle('quiet', quiet)
+  flashMotion = shutterFlash.animate(quiet ? [
+    { opacity: 0.85 }, { opacity: 0.85, offset: 0.65 }, { opacity: 0 }
+  ] : [
+    { opacity: 0.06 }, { opacity: 0.5, offset: 0.10 }, { opacity: 0.12, offset: 0.40 }, { opacity: 0 }
+  ], { duration: quiet ? 230 : 310, easing: 'ease-out' })
+}
+
+function moveIntoFilmstrip(img) {
+  const tile = document.createElement('li')
+  tile.className = 'film-frame'
+  tile.append(img.cloneNode())
+  filmstrip.prepend(tile)
+  filmstrip.hidden = false
+  studio.classList.add('with-filmstrip')
+  filmstrip.scrollTop = filmstrip.scrollLeft = 0
+  if (reducedMotion.matches) return
+
+  const target = tile.getBoundingClientRect()
+  const source = (preview.hidden ? stage : preview).getBoundingClientRect()
+  if (!target.width || !source.width) return
+  const x = source.left + source.width / 2 - (target.left + target.width / 2)
+  const y = source.top + source.height * (preview.hidden ? 0.74 : 0.5) - (target.top + target.height / 2)
+  const flyingTile = document.createElement('div')
+  flyingTile.className = 'film-frame film-flight'
+  flyingTile.setAttribute('aria-hidden', 'true')
+  const flyingImage = img.cloneNode()
+  flyingImage.loading = 'eager'
+  flyingTile.append(flyingImage)
+  Object.assign(flyingTile.style, {
+    left: target.left + 'px', top: target.top + 'px', width: target.width + 'px', height: target.height + 'px'
+  })
+  document.body.append(flyingTile)
+  tile.classList.add('arriving')
+
+  const flight = flyingTile.animate([
+    { transform: 'translate(' + x + 'px,' + y + 'px) rotate(4deg) scale(1.48)', opacity: 0.65 },
+    { transform: 'translate(' + x * 0.48 + 'px,' + (y * 0.48 - 16) + 'px) rotate(-3deg) scale(1.15)', offset: 0.52 },
+    { transform: 'none', opacity: 1 }
+  ], { duration: 560, easing: 'cubic-bezier(.24,.7,.24,1)', fill: 'both' })
+  flights.add(flight)
+  const finish = () => {
+    flyingTile.remove()
+    tile.classList.remove('arriving')
+    flights.delete(flight)
+  }
+  flight.finished.then(finish, finish)
 }
 
 function capture(label) {
@@ -93,13 +176,13 @@ function capture(label) {
   caption.append(save)
   link.append(img, caption)
   photos.append(link)
-  if (!reducedMotion.matches) {
-    preview.animate([{ filter: 'brightness(1.45)' }, { filter: 'none' }], { duration: 280 })
-  }
+  flashShutter()
+  moveIntoFilmstrip(img)
   return true
 }
 
 function stopCamera() {
+  cancelFlights()
   camera.stop()
   booth.reset()
   say('', 'idle')
@@ -135,9 +218,7 @@ async function startCamera(startSet = false) {
     const ratio = camera.video.videoWidth / camera.video.videoHeight
     preview.style.setProperty('--max-preview-width', (21 * ratio) + 'svh')
     if (startSet) {
-      const now = performance.now() / 1000
-      booth.start(now, camera.handsReady)
-      updateTimer(now)
+      startRound(performance.now() / 1000)
     }
   } catch (error) {
     stopCamera()
@@ -149,17 +230,14 @@ async function startCamera(startSet = false) {
 }
 
 cameraToggle.addEventListener('click', () => camera.running ? stopCamera() : startCamera())
+duration.addEventListener('input', updateDuration)
 previewToggle.addEventListener('click', () => {
   previewWanted = !previewWanted
   syncControls()
 })
 sessionToggle.addEventListener('click', () => {
   if (booth.active) showReview()
-  else {
-    const now = performance.now() / 1000
-    booth.start(now, camera.handsReady)
-    updateTimer(now)
-  }
+  else startRound(performance.now() / 1000)
   syncControls()
 })
 byId('open-review').addEventListener('click', showReview)
@@ -171,6 +249,7 @@ byId('again').addEventListener('click', () => {
 byId('clear').addEventListener('click', () => {
   if (!window.confirm('清空本页的候选照片？已经下载的照片会保留。')) return
   photos.replaceChildren()
+  clearFilmstrip()
   review.hidden = true
   studio.hidden = false
   syncControls()
@@ -195,6 +274,7 @@ function frame(now) {
       const wasActive = booth.active
       const face = camera.detect(now, booth.active)[0]
       booth.update(face, time, camera.handsReady)
+      if (!wasActive && booth.active) clearFilmstrip()
       if (wasActive !== booth.active) syncControls()
       if (booth.active) updateTimer(time)
     }
@@ -216,5 +296,6 @@ function frame(now) {
 
 new ResizeObserver(resize).observe(stage)
 resize()
+updateDuration()
 startCamera()
 requestAnimationFrame(frame)

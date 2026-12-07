@@ -3,7 +3,6 @@ import { HandPoseHold } from './hands.js'
 import { invitations, isHandAction, opening, reactions } from './invitations.js'
 import { clamp, mix, pt } from './math.js'
 
-const sessionSeconds = 30
 function inFrame(face) {
   return face && face.height >= 0.15 && face.height <= 0.87 &&
     face.x > 0.14 && face.x < 0.86 && face.y > 0.15 && face.y < 0.84 &&
@@ -20,6 +19,7 @@ export class PhotoBooth {
   blinkAt = -10
   nextBlink = 3
   winkSide = null
+  duration = 30
 
   constructor({ say, capture, finish }) {
     Object.assign(this, { say, capture, finish })
@@ -57,7 +57,7 @@ export class PhotoBooth {
   }
 
   start(now, handsReady = false, fromHand = false) {
-    this.endsAt = now + sessionSeconds
+    this.endsAt = now + this.duration
     this.coolUntil = -1
     this.responseAfter = now + 0.28
     this.active = true
@@ -78,6 +78,10 @@ export class PhotoBooth {
 
   secondsLeft(now) {
     return this.active ? Math.max(0, Math.ceil(this.endsAt - now)) : 0
+  }
+
+  setDuration(seconds) {
+    if (Number.isFinite(seconds)) this.duration = clamp(Math.round(seconds), 30, 60)
   }
 
   setInvitation(invitation) {
@@ -188,8 +192,8 @@ export class PhotoBooth {
       if (handsReady && this.hands.candidate === 'peace' && this.hands.take(sample)) this.start(now, true, true)
       else if (this.armed && tilt < 0.09) this.start(now, handsReady)
       else if (this.armed) this.say('摆正就开拍。', this.mood)
-      else if (this.previewGuide) this.say('玩半分钟？手放脸旁比个耶，就开拍。', this.mood)
-      else if (!handsReady && this.presence < 6) this.say('玩半分钟？歪个头再回来，我会抓拍。', this.mood)
+      else if (this.previewGuide) this.say('手放脸旁比个耶，就开拍。', this.mood)
+      else if (!handsReady && this.presence < 6) this.say('歪个头再回来，我就开拍。', this.mood)
       else this.say('', this.mood)
       return
     }
