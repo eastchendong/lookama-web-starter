@@ -21,6 +21,15 @@ export class Camera {
     this.video.muted = true
     this.video.playsInline = true
     await this.video.play()
+    const handModel = fetch(new URL('../vendor/mediapipe/models/gesture_recognizer.task', import.meta.url))
+      .then(async response => {
+        if (!response.ok) throw new Error('Hand model download failed: ' + response.status)
+        return new Uint8Array(await response.arrayBuffer())
+      })
+      .catch(error => {
+        console.warn('Hand tracking could not start.', error)
+        return null
+      })
     const vision = await FilesetResolver.forVisionTasks(
       new URL('../vendor/mediapipe/wasm', import.meta.url).href
     )
@@ -35,15 +44,15 @@ export class Camera {
       numFaces: 1,
       outputFaceBlendshapes: true
     })
-    void this.loadHands(vision, stream)
+    void this.loadHands(vision, stream, handModel)
   }
 
-  async loadHands(vision, stream) {
+  async loadHands(vision, stream, model) {
     try {
+      const modelAssetBuffer = await model
+      if (!modelAssetBuffer || this.video.srcObject !== stream) return
       const detector = await GestureRecognizer.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: new URL('../vendor/mediapipe/models/gesture_recognizer.task', import.meta.url).href
-        },
+        baseOptions: { modelAssetBuffer },
         runningMode: 'VIDEO',
         numHands: 2
       })

@@ -91,6 +91,7 @@ export class PhotoBooth {
     this.hands.clear()
     this.neutral = null
     this.presence = 0
+    this.handHintAt = null
     this.armed = false
     this.tiltHold = 0
     this.winkHold = 0
@@ -200,11 +201,13 @@ export class PhotoBooth {
     if (!this.active) {
       this.mood = 'idle'
       if (this.presence < 0.65) return
+      if (handsReady) this.handHintAt ??= now
       if (this.tiltHold >= 0.25) this.armed = true
       if (handsReady && this.hands.candidate === 'peace' && this.hands.take(sample)) this.start(now, true, true)
       else if (this.armed && tilt < 0.09) this.start(now, handsReady)
       else if (this.armed) this.say('摆正就开拍。', this.mood)
-      else if (this.presence < 6) this.say(handsReady ? '玩一分钟？手放脸旁比个耶，就开拍。' : '玩一分钟？歪个头再回来，我会抓拍。', this.mood)
+      else if (handsReady && now - this.handHintAt < 6) this.say('玩一分钟？手放脸旁比个耶，就开拍。', this.mood)
+      else if (!handsReady && this.presence < 6) this.say('玩一分钟？歪个头再回来，我会抓拍。', this.mood)
       else this.say('', this.mood)
       return
     }

@@ -188,7 +188,9 @@ test('the early hand invitation survives alternating face responses', () => {
 
 test('a peace sign in preview can start the minute without taking a photo', () => {
   const { booth, photos, lines, play } = session()
-  play(1, {}, null)
+  play(15)
+  assert.equal(lines.at(-1), '')
+  play(.5, {}, null)
   assert.match(lines.at(-1), /比个耶/)
   play(2, {}, 'peace')
   assert.equal(booth.active, true)
