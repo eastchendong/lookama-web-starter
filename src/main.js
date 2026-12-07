@@ -1,5 +1,5 @@
 import { Camera } from './camera.js'
-import { PhotoBooth, setSize } from './booth.js'
+import { PhotoBooth } from './booth.js'
 import { drawEyes, layout, style, twoEyes } from './eyes.js'
 import { Look } from './look.js'
 
@@ -13,21 +13,18 @@ const cameraToggle = byId('camera-toggle')
 const previewToggle = byId('preview-toggle')
 const sessionToggle = byId('session-toggle')
 const review = byId('review')
-const faceBox = byId('face-box')
-const cueLabel = byId('expression-cue')
+const studio = byId('studio')
 const photos = byId('photos')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-const featureNames = { blink: '眨眼', winkLeft: '单眼眨', winkRight: '单眼眨', smile: '微笑', browsUp: '挑眉', furrow: '皱眉' }
 
 const camera = new Camera()
 const look = new Look()
-const booth = new PhotoBooth({ say, capture, finish: showReview, feature: showFeature })
+const booth = new PhotoBooth({ say, capture, finish: showReview })
 camera.video.setAttribute('aria-label', '镜像取景')
 preview.prepend(camera.video)
 
 let starting = false
 let previewWanted = true
-let cueUntil = 0
 let geometry
 let bubbleMotion
 
@@ -51,29 +48,20 @@ function syncControls() {
   const hasPhotos = photos.childElementCount > 0
   cameraToggle.hidden = reviewing
   cameraToggle.disabled = starting
+  cameraToggle.dataset.on = String(on)
   cameraToggle.textContent = starting ? '正在开启…' : on ? '关闭摄像头' : '开启摄像头'
   cameraToggle.classList.toggle('primary', !on)
   sessionToggle.hidden = !on || reviewing
   sessionToggle.textContent = booth.active ? '结束拍摄' : '开始拍摄'
+  sessionToggle.classList.toggle('primary', !booth.active)
   previewToggle.hidden = !on || reviewing
   preview.hidden = !on || !previewWanted || reviewing
   previewToggle.textContent = previewWanted ? '隐藏画面' : '显示画面'
   previewToggle.setAttribute('aria-expanded', String(!preview.hidden))
-  byId('studio').classList.toggle('with-preview', !preview.hidden)
+  studio.classList.toggle('with-preview', !preview.hidden)
   byId('open-review').hidden = !hasPhotos || reviewing || booth.active || starting
   byId('again').hidden = !reviewing
   byId('clear').hidden = !reviewing
-  const status = byId('status')
-  status.dataset.live = String(on && !reviewing)
-  const label = reviewing ? photos.childElementCount + ' 张候选' : booth.active
-    ? '已拍 ' + booth.count + ' / ' + setSize : starting ? '正在开机' : on ? '取景中' : '待机'
-  if (status.textContent !== label) status.textContent = label
-}
-
-function showFeature(feature) {
-  cueLabel.textContent = featureNames[feature]
-  cueLabel.hidden = false
-  cueUntil = performance.now() + 1200
 }
 
 function capture(label) {
@@ -88,28 +76,29 @@ function capture(label) {
   img.src = url
   img.alt = label
   const caption = document.createElement('span')
-  caption.textContent = number + '　' + label
+  caption.textContent = label
   const save = document.createElement('span')
   save.textContent = '保存 ↓'
   caption.append(save)
   link.append(img, caption)
   photos.append(link)
-  if (!reducedMotion.matches) preview.animate([{ opacity: 0.62 }, { opacity: 1 }], { duration: 280 })
+  if (!reducedMotion.matches) {
+    preview.animate([{ filter: 'brightness(1.45)' }, { filter: 'none' }], { duration: 280 })
+  }
   return true
 }
 
 function stopCamera() {
   camera.stop()
   booth.reset()
-  faceBox.hidden = cueLabel.hidden = true
-  say('打开摄像头，我帮你找角度。', 'idle')
+  say('', 'idle')
   syncControls()
 }
 
 function showReview() {
   stopCamera()
   if (!photos.childElementCount) return
-  byId('studio').hidden = true
+  studio.hidden = true
   review.hidden = false
   syncControls()
   byId('review-title').focus()
@@ -118,7 +107,7 @@ function showReview() {
 async function startCamera(startSet = false) {
   if (starting || camera.running) return
   starting = true
-  say('镜头准备中。', 'idle')
+  say('', 'idle')
   syncControls()
   try {
     await camera.start()
@@ -130,11 +119,11 @@ async function startCamera(startSet = false) {
       else stopCamera()
     }, { once: true })
     const ratio = camera.video.videoWidth / camera.video.videoHeight
-    preview.style.setProperty('--max-preview-width', (64 * ratio) + 'svh')
+    preview.style.setProperty('--max-preview-width', (21 * ratio) + 'svh')
     if (startSet) booth.start()
   } catch (error) {
     stopCamera()
-    say(error.name === 'NotAllowedError' ? '允许使用摄像头，就能在这里取景。' : '摄像头没连上。检查一下，再试试。', 'error')
+    say(error.name === 'NotAllowedError' ? '请允许使用摄像头，再试一次。' : '摄像头没连上。检查一下，再试试。', 'error')
   } finally {
     starting = false
     syncControls()
@@ -154,14 +143,14 @@ sessionToggle.addEventListener('click', () => {
 byId('open-review').addEventListener('click', showReview)
 byId('again').addEventListener('click', () => {
   review.hidden = true
-  byId('studio').hidden = false
+  studio.hidden = false
   startCamera(true)
 })
 byId('clear').addEventListener('click', () => {
   if (!window.confirm('清空本页的候选照片？已经下载的照片会保留。')) return
   photos.replaceChildren()
   review.hidden = true
-  byId('studio').hidden = false
+  studio.hidden = false
   syncControls()
   cameraToggle.focus()
 })
@@ -173,28 +162,17 @@ function resize() {
   stage.height = Math.round(stage.clientHeight * dpr)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   geometry = layout(stage.clientWidth, stage.clientHeight, 0.94)
-  geometry.y = stage.clientHeight * 0.55
+  geometry.y = stage.clientHeight * 0.54
   speech.style.bottom = stage.clientHeight - geometry.y + 52 * geometry.a + 16 + 'px'
 }
 
 function frame(now) {
   if (review.hidden && !document.hidden) {
-    const faces = camera.detect(now)
-    const face = faces[0]
     if (camera.running) {
       const wasActive = booth.active
-      const count = booth.count
-      booth.update(face, now / 1000)
-      if (wasActive !== booth.active || count !== booth.count) syncControls()
+      booth.update(camera.detect(now)[0], now / 1000)
+      if (wasActive !== booth.active) syncControls()
     }
-    faceBox.hidden = !face
-    if (face && !preview.hidden) {
-      faceBox.style.left = (1 - face.x - face.width / 2) * 100 + '%'
-      faceBox.style.top = (face.y - face.height / 2) * 100 + '%'
-      faceBox.style.width = face.width * 100 + '%'
-      faceBox.style.height = face.height * 100 + '%'
-    }
-    if (!face || now > cueUntil) cueLabel.hidden = true
     if (geometry) {
       const pose = booth.pose(now / 1000, reducedMotion.matches)
       const gaze = look.update(pose.target, now / 1000)
