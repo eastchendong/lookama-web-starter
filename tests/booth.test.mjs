@@ -5,10 +5,15 @@ import { PhotoBooth } from '../src/booth.js'
 function session() {
   const photos = []
   const lines = []
+  const moods = []
   let time = 0
   let finished = 0
   const booth = new PhotoBooth({
-    say(line) { lines.push(line) }, finish() { finished++ },
+    say(line, mood) {
+      lines.push(line)
+      if (line) moods.push(mood)
+    },
+    finish() { finished++ },
     capture(label) { photos.push(label); return true }
   })
   const frame = { x: .5, y: .45, width: .27, height: .41, roll: 0, scores: {} }
@@ -19,8 +24,11 @@ function session() {
       assert.ok(Number.isFinite(booth.pose(time, false).tilt))
     }
   }
-  return { booth, photos, lines, play, start: () => booth.start(time), now: () => time, finished: () => finished }
+  return { booth, photos, lines, moods, play, start: () => booth.start(time), now: () => time, finished: () => finished }
 }
+
+const wink = { scores: { eyeBlinkLeft: .87, eyeBlinkRight: .08 } }
+const smile = { scores: { mouthSmileLeft: .83, mouthSmileRight: .73 } }
 
 test('preview takes no photos, leaning and straightening starts a hands-free session', () => {
   const { booth, photos, play } = session()
@@ -36,7 +44,6 @@ test('preview takes no photos, leaning and straightening starts a hands-free ses
 test('wink and tilt can both trigger the shutter, and each gesture counts once', () => {
   const { booth, photos, play, start, finished } = session()
   start()
-  const wink = { scores: { eyeBlinkLeft: .87, eyeBlinkRight: .08 } }
   play(1)
   play(3.5, wink)
   assert.deepEqual(photos, ['回眨'])
@@ -52,7 +59,6 @@ test('wink and tilt can both trigger the shutter, and each gesture counts once',
 test('a smile can interrupt the first pose and holding it does not retrigger', () => {
   const { photos, play, start } = session()
   start()
-  const smile = { scores: { mouthSmileLeft: .83, mouthSmileRight: .73 } }
   play(.7, smile)
   play(3.5, smile)
   assert.deepEqual(photos, ['刚笑出来'])
@@ -74,27 +80,29 @@ test('lost tracking, closed eyes and repeated video frames cannot trigger a port
 })
 
 test('the booth rotates invitations throughout the minute without taking a timed portrait', () => {
-  const { photos, lines, play, start, finished } = session()
+  const { photos, moods, play, start, finished } = session()
   start()
   play(25)
-  assert.ok(lines.includes('我看旁边。你笑了我可不知道。'))
-  assert.ok(lines.includes('换这只眼。刚才那只累了。'))
+  assert.ok(new Set(moods).size >= 3)
+  for (let i = 2; i < moods.length; i++) {
+    assert.notEqual(moods[i], moods[i - 1])
+    assert.notEqual(moods[i], moods[i - 2])
+  }
   assert.deepEqual(photos, [])
   assert.equal(finished(), 0)
-  play(.5, { scores: { mouthSmileLeft: .83, mouthSmileRight: .73 } })
+  play(.5, smile)
   assert.deepEqual(photos, ['刚笑出来'])
 })
 
 test('more than three shots fit in a minute, then time expires even without live video', () => {
   const { booth, photos, lines, play, start, now, finished } = session()
-  const smile = { scores: { mouthSmileLeft: .83, mouthSmileRight: .73 } }
   start()
   for (let shot = 0; shot < 5; shot++) {
     play(1.9)
     play(.6, smile)
   }
   assert.equal(photos.length, 5)
-  assert.ok(lines.includes('欸，你差一点就憋住了。'))
+  assert.ok(lines.includes('刚才明明快憋住了。'))
   assert.equal(booth.secondsLeft(now()), 48)
   play(47, null)
   assert.equal(booth.active, true)
@@ -105,4 +113,37 @@ test('more than three shots fit in a minute, then time expires even without live
   play(1, smile)
   assert.equal(photos.length, 5)
   assert.equal(finished(), 1)
+})
+
+test('the same opening branches into another wink, playful teasing, or mirrored tilt', () => {
+  const winking = session()
+  winking.start()
+  winking.play(1)
+  const firstSide = winking.booth.lastWinkSide
+  winking.play(.25, wink)
+  winking.play(1.7)
+  assert.equal(winking.lines.at(-1), '接着，这只。')
+  assert.equal(winking.booth.lastWinkSide, 1 - firstSide)
+  winking.play(.25, wink)
+  winking.play(1.7)
+  assert.equal(winking.lines.at(-1), '再换一边。')
+  assert.equal(winking.booth.lastWinkSide, firstSide)
+
+  const laughing = session()
+  laughing.start()
+  laughing.play(1)
+  laughing.play(.45, smile)
+  laughing.play(1.7)
+  assert.equal(laughing.lines.at(-1), '我看别处。你再笑一次，我假装不知道。')
+  laughing.play(.45, smile)
+  laughing.play(1.7)
+  assert.equal(laughing.lines.at(-1), '换我憋着。你盯住我。')
+
+  const tilting = session()
+  tilting.start()
+  tilting.play(1)
+  tilting.play(.4, { roll: .24 })
+  tilting.play(1.7)
+  assert.equal(tilting.lines.at(-1), '这回我跟你。')
+  assert.ok(tilting.booth.angle > 0)
 })

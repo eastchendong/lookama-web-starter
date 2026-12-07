@@ -2,18 +2,27 @@ import { ExpressionGestures } from './expressions.js'
 import { clamp, mix, pt } from './math.js'
 
 const sessionSeconds = 60
-const invitations = [
-  { mood: 'wink', line: '欸，看我。你也眨一个？', side: 0 },
+const opening = { mood: 'wink', line: '欸，看我。你也眨一个？' }
+const idleInvitations = [
   { mood: 'tilt', line: '我歪这边。你歪哪边？', direction: -1 },
-  { mood: 'peek', line: '我看旁边。你笑了我可不知道。', direction: 1 },
-  { mood: 'wink', line: '换这只眼。刚才那只累了。', side: 1 },
-  { mood: 'tilt', line: '来，这次看谁先歪。', direction: 1 },
-  { mood: 'stare', line: '三、二……算了，早就想笑了。' }
+  { mood: 'peek', line: '等一下。我假装没在看你。', direction: 1 },
+  { mood: 'wink', line: '再试试这只？' },
+  { mood: 'stare', line: '那就比谁先笑。' }
 ]
 const reactions = {
-  smile: { label: '刚笑出来', lines: ['刚笑的那一下，我拍到了。', '欸，你差一点就憋住了。', '我就当你是在笑我的笑话。'] },
-  wink: { label: '回眨', lines: ['你还真眨回来了。拍到了。', '这下接得真快。', '好，有暗号了。'] },
-  tilt: { label: '歪头', lines: ['欸，刚好拍到你歪头了。', '这一歪倒是挺上镜。', '你这下比我歪得还自然。'] }
+  smile: { label: '刚笑出来', replies: [
+    { line: '欸，笑了。', next: { mood: 'peek', line: '我看别处。你再笑一次，我假装不知道。', direction: 1 } },
+    { line: '刚才明明快憋住了。', next: { mood: 'stare', line: '换我憋着。你盯住我。' } },
+    { line: '行，我先认输。', next: { mood: 'peek', line: '等我偷看一眼，你还在笑吗？', direction: -1 } }
+  ] },
+  wink: { label: '回眨', replies: [
+    { line: '你还真接住了。', next: { mood: 'wink', line: '接着，这只。' } },
+    { line: '我们有暗号了。', next: { mood: 'wink', line: '再换一边。' } }
+  ] },
+  tilt: { label: '歪头', replies: [
+    { line: '欸，你歪这边啊。', next: { mood: 'tilt', line: '这回我跟你。', direction: 1 } },
+    { line: '学会了。', next: { mood: 'tilt', line: '那换另一边？', direction: -1 } }
+  ] }
 }
 
 function inFrame(face) {
@@ -43,6 +52,7 @@ export class PhotoBooth {
     this.face = null
     this.mood = 'idle'
     this.coolUntil = -1
+    this.responseAfter = -1
     this.lastSample = null
     this.invalidFor = 0
     this.clearPresence()
@@ -62,8 +72,11 @@ export class PhotoBooth {
   start(now) {
     this.endsAt = now + sessionSeconds
     this.coolUntil = -1
+    this.responseAfter = now + 0.28
     this.active = true
-    this.invitation = 0
+    this.invitation = opening
+    this.recentMoods = []
+    this.lastWinkSide = 1
     this.replies = { smile: 0, wink: 0, tilt: 0 }
     this.elapsed = 0
     this.prompt = null
@@ -75,14 +88,19 @@ export class PhotoBooth {
     return this.active ? Math.max(0, Math.ceil(this.endsAt - now)) : 0
   }
 
-  advanceInvitation() {
-    this.invitation = (this.invitation + 1) % invitations.length
+  setInvitation(invitation) {
+    this.invitation = invitation
     this.elapsed = 0
     this.prompt = null
   }
 
+  changeGame() {
+    const options = idleInvitations.filter(invitation => !this.recentMoods.includes(invitation.mood))
+    this.setInvitation(options[Math.floor(Math.random() * options.length)])
+  }
+
   playPrompt(now) {
-    const invitation = invitations[this.invitation]
+    const invitation = this.invitation
     const prompt = this.elapsed < 3.5 ? invitation.line : ''
     if (prompt === this.prompt) return
     this.prompt = prompt
@@ -90,8 +108,9 @@ export class PhotoBooth {
     this.direction = invitation.direction ?? 0
     this.say(prompt, this.mood)
     if (!prompt) return
+    this.recentMoods = [this.mood, this.recentMoods[0]]
     if (this.mood === 'wink') {
-      this.winkSide = invitation.side
+      this.winkSide = this.lastWinkSide = 1 - this.lastWinkSide
       this.blinkAt = now + 0.13
       this.nextBlink = now + 3.8
     }
@@ -126,7 +145,8 @@ export class PhotoBooth {
     this.invalidFor = 0
     this.presence += dt
     this.neutral ??= face.roll
-    const tilt = Math.abs(face.roll - this.neutral)
+    const headTilt = face.roll - this.neutral
+    const tilt = Math.abs(headTilt)
     const left = face.scores.eyeBlinkLeft ?? 0
     const right = face.scores.eyeBlinkRight ?? 0
     const eyesOpen = Math.max(left, right) < 0.43
@@ -146,28 +166,31 @@ export class PhotoBooth {
       return
     }
 
-    if (now < this.coolUntil) return
-    this.elapsed += dt
-    this.playPrompt(now)
-    if (this.elapsed < 0.28) return
+    if (now >= this.coolUntil) {
+      this.elapsed += dt
+      this.playPrompt(now)
+    }
+    if (now < this.responseAfter) return
 
     let gesture
     if (cue === 'smile' && eyesOpen) gesture = 'smile'
     else if (!wasWinking && this.winkHold >= 0.10) gesture = 'wink'
     else if (!wasHoldingTilt && this.tiltHold >= 0.25 && eyesOpen) gesture = 'tilt'
     if (!gesture) {
-      if (this.elapsed >= 6.5) this.advanceInvitation()
+      if (this.elapsed >= 6.5) this.changeGame()
       return
     }
 
-    const { label, lines } = reactions[gesture]
-    if (!this.capture(label)) return
+    const { label, replies } = reactions[gesture]
+    const { line, next } = replies[this.replies[gesture] % replies.length]
+    this.capture(label)
 
     this.mood = 'caught'
-    this.say(lines[this.replies[gesture] % lines.length], this.mood)
+    this.say(line, this.mood)
     this.replies[gesture] += 1
-    this.coolUntil = now + 1.4
-    this.advanceInvitation()
+    this.responseAfter = now + 0.9
+    this.coolUntil = now + 1.3
+    this.setInvitation(gesture === 'tilt' ? { ...next, direction: Math.sign(headTilt) * next.direction } : next)
   }
 
   pose(now, reducedMotion) {
