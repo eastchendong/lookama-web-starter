@@ -76,6 +76,13 @@ body { margin: 0; }
 .preview video { display: block; width: 100%; height: auto; transform: scaleX(-1); }
 footer { padding-top: 10px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#session-time {
+  min-width: 3em;
+  text-align: center;
+  color: #bcbcb5;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 button {
   min-height: 40px;
   padding: 7px 15px;

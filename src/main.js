@@ -12,6 +12,7 @@ const preview = byId('preview')
 const cameraToggle = byId('camera-toggle')
 const previewToggle = byId('preview-toggle')
 const sessionToggle = byId('session-toggle')
+const sessionTime = byId('session-time')
 const review = byId('review')
 const studio = byId('studio')
 const photos = byId('photos')
@@ -54,6 +55,7 @@ function syncControls() {
   sessionToggle.hidden = !on || reviewing
   sessionToggle.textContent = booth.active ? '结束拍摄' : '开始拍摄'
   sessionToggle.classList.toggle('primary', !booth.active)
+  sessionTime.hidden = sessionToggle.hidden || !booth.active
   previewToggle.hidden = !on || reviewing
   preview.hidden = !on || !previewWanted || reviewing
   previewToggle.textContent = previewWanted ? '隐藏画面' : '显示画面'
@@ -62,6 +64,12 @@ function syncControls() {
   byId('open-review').hidden = !hasPhotos || reviewing || booth.active || starting
   byId('again').hidden = !reviewing
   byId('clear').hidden = !reviewing
+}
+
+function updateTimer(now) {
+  const seconds = booth.secondsLeft(now)
+  const text = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+  if (sessionTime.textContent !== text) sessionTime.textContent = text
 }
 
 function capture(label) {
@@ -73,6 +81,7 @@ function capture(label) {
   link.download = 'lookama-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + number + '.jpg'
   link.setAttribute('aria-label', '保存第 ' + number + ' 张，' + label)
   const img = new Image()
+  img.loading = 'lazy'
   img.src = url
   img.alt = label
   const caption = document.createElement('span')
@@ -97,7 +106,10 @@ function stopCamera() {
 
 function showReview() {
   stopCamera()
-  if (!photos.childElementCount) return
+  if (!photos.childElementCount) {
+    say('这轮还没抓到一张。再玩的话，把镜头打开就好。', 'idle')
+    return
+  }
   studio.hidden = true
   review.hidden = false
   syncControls()
@@ -120,7 +132,11 @@ async function startCamera(startSet = false) {
     }, { once: true })
     const ratio = camera.video.videoWidth / camera.video.videoHeight
     preview.style.setProperty('--max-preview-width', (21 * ratio) + 'svh')
-    if (startSet) booth.start()
+    if (startSet) {
+      const now = performance.now() / 1000
+      booth.start(now)
+      updateTimer(now)
+    }
   } catch (error) {
     stopCamera()
     say(error.name === 'NotAllowedError' ? '请允许使用摄像头，再试一次。' : '摄像头没连上。检查一下，再试试。', 'error')
@@ -137,7 +153,11 @@ previewToggle.addEventListener('click', () => {
 })
 sessionToggle.addEventListener('click', () => {
   if (booth.active) showReview()
-  else booth.start()
+  else {
+    const now = performance.now() / 1000
+    booth.start(now)
+    updateTimer(now)
+  }
   syncControls()
 })
 byId('open-review').addEventListener('click', showReview)
@@ -168,14 +188,16 @@ function resize() {
 
 function frame(now) {
   if (review.hidden && !document.hidden) {
+    const time = now / 1000
     if (camera.running) {
       const wasActive = booth.active
-      booth.update(camera.detect(now)[0], now / 1000)
+      booth.update(camera.detect(now)[0], time)
       if (wasActive !== booth.active) syncControls()
+      if (booth.active) updateTimer(time)
     }
     if (geometry) {
-      const pose = booth.pose(now / 1000, reducedMotion.matches)
-      const gaze = look.update(pose.target, now / 1000)
+      const pose = booth.pose(time, reducedMotion.matches)
+      const gaze = look.update(pose.target, time)
       ctx.clearRect(0, 0, stage.clientWidth, stage.clientHeight)
       ctx.save()
       ctx.translate(geometry.x, geometry.y)
