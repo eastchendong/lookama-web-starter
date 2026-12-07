@@ -39,7 +39,7 @@ test('preview takes no photos, leaning and straightening starts a hands-free ses
   assert.equal(booth.active, false)
   play(.2)
   assert.equal(booth.active, true)
-  assert.equal(booth.secondsLeft(4.7), 60)
+  assert.equal(booth.secondsLeft(4.7), 30)
   assert.equal(photos.length, 0)
 })
 
@@ -81,7 +81,7 @@ test('lost tracking, closed eyes and repeated video frames cannot trigger a port
   assert.deepEqual(photos, [])
 })
 
-test('the booth rotates invitations throughout the minute without taking a timed portrait', () => {
+test('the booth rotates invitations throughout the session without taking a timed portrait', () => {
   const { photos, actions, play, start, finished } = session()
   start()
   play(25)
@@ -96,7 +96,7 @@ test('the booth rotates invitations throughout the minute without taking a timed
   assert.deepEqual(photos, ['刚笑出来'])
 })
 
-test('more than three shots fit in a minute, then time expires even without live video', () => {
+test('more than three shots fit in 30 seconds, then time expires even without live video', () => {
   const { booth, photos, lines, play, start, now, finished } = session()
   start()
   for (let shot = 0; shot < 5; shot++) {
@@ -105,8 +105,8 @@ test('more than three shots fit in a minute, then time expires even without live
   }
   assert.equal(photos.length, 5)
   assert.ok(lines.includes('刚才明明快憋住了。'))
-  assert.equal(booth.secondsLeft(now()), 48)
-  play(47, null)
+  assert.equal(booth.secondsLeft(now()), 18)
+  play(17, null)
   assert.equal(booth.active, true)
   play(1, null)
   assert.equal(booth.active, false)
@@ -155,7 +155,7 @@ test('a new hand pose triggers a shot and leads to a different hand invitation',
   assert.ok(lines.includes('再借我另一只手。两手捧脸，开朵花？'))
   play(2, {}, 'flower')
   assert.deepEqual(photos, ['脸旁比耶', '单手托腮', '双手捧脸'])
-  assert.ok(lines.includes('好，花开了。'))
+  assert.ok(lines.includes('好，这张有了。'))
   assert.ok(!booth.invitation.handPose)
 })
 
@@ -180,7 +180,7 @@ test('the early hand invitation survives alternating face responses', () => {
   assert.equal(lines.at(-1), booth.invitation.line)
 })
 
-test('a peace sign in preview can start the minute without taking a photo', () => {
+test('a peace sign in preview can start the session without taking a photo', () => {
   const { booth, photos, lines, play } = session()
   play(15)
   assert.equal(lines.at(-1), '')
@@ -196,13 +196,13 @@ test('quiet prompts mix both gesture families without a third in a row', () => {
   start()
   const lanes = []
   let last
-  for (let i = 0; i < 116; i++) {
+  for (let i = 0; i < 58; i++) {
     play(.5, {}, null)
     if (!booth.prompt || booth.invitation === last) continue
     last = booth.invitation
     lanes.push(last.handPose ? 'hand' : 'face')
   }
-  assert.ok(lanes.length >= 8)
+  assert.ok(lanes.length >= 4)
   assert.ok(lanes.includes('hand') && lanes.includes('face'))
   for (let i = 2; i < lanes.length; i++) {
     assert.ok(new Set(lanes.slice(i - 2, i + 1)).size > 1)
@@ -251,4 +251,52 @@ test('every action shares a single repeat budget across prompt variants', () => 
     assert.ok(booth.reoffered.has(invitation.action), invitation.action)
     assert.equal(booth.pickInvitation(true, false, invitation), null, invitation.action)
   }
+})
+
+test('a missed flower prompt stays behind fresh prompts and can be shown at most twice', () => {
+  const { booth, photos, play, start } = session()
+  const flower = invitations.find(({ action }) => action === 'flower')
+  start()
+  booth.setInvitation(flower)
+  play(1, {}, null)
+  assert.equal(booth.offers.get('flower'), 1)
+
+  play(.1, null)
+  play(.4, {}, null)
+  assert.equal(booth.invitation, flower)
+  assert.equal(booth.offers.get('flower'), 1)
+
+  play(.4, null)
+  play(.4, {}, null)
+  assert.notEqual(booth.invitation.action, 'flower')
+  assert.notEqual(booth.pickInvitation(true, true, flower).action, 'flower')
+  for (const action of ['wink', 'tilt']) {
+    booth.setInvitation(invitations.find(invitation => invitation.action === action))
+    play(.1, {}, null)
+  }
+  for (const { action } of invitations) {
+    if (action !== 'flower') booth.offers.set(action, 1)
+  }
+  booth.setInvitation(booth.pickInvitation(true, true, flower))
+  play(.4, {}, null)
+  assert.equal(booth.offers.get('flower'), 2)
+  assert.notEqual(booth.pickInvitation(true, true, flower).action, 'flower')
+  booth.setInvitation(flower)
+  play(.4, {}, null)
+  assert.equal(booth.offers.get('flower'), 2)
+  assert.deepEqual(photos, [])
+})
+
+test('hands demonstrate the active prompt and echo the user’s hand pose', () => {
+  const { booth, play, start, now } = session()
+  play(1, {}, null)
+  assert.equal(booth.pose(now(), false).handPose, 'peace')
+  start()
+  booth.setInvitation(invitations.find(invitation => invitation.action === 'heart'))
+  play(.5, {}, null)
+  assert.equal(booth.pose(now(), false).handPose, 'heart')
+  play(.5, {}, 'point')
+  assert.equal(booth.pose(now(), false).handPose, 'point')
+  play(30, null)
+  assert.equal(booth.pose(now(), false).handPose, null)
 })

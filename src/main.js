@@ -1,6 +1,7 @@
 import { Camera } from './camera.js'
 import { PhotoBooth } from './booth.js'
 import { drawEyes, layout, style, twoEyes } from './eyes.js'
+import { HandGuide } from './hand-guide.js'
 import { Look } from './look.js'
 
 const byId = id => document.getElementById(id)
@@ -20,6 +21,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
 const camera = new Camera()
 const look = new Look()
+const handGuide = new HandGuide()
 const booth = new PhotoBooth({ say, capture, finish: showReview })
 camera.video.setAttribute('aria-label', '镜像取景')
 preview.prepend(camera.video)
@@ -206,6 +208,7 @@ function frame(now) {
       ctx.translate(-geometry.x, -geometry.y)
       drawEyes(ctx, twoEyes(geometry, gaze.look, gaze.head, pose.pupil), style, pose)
       ctx.restore()
+      handGuide.draw(ctx, geometry, pose.handPose, time, reducedMotion.matches)
     }
   }
   requestAnimationFrame(frame)
