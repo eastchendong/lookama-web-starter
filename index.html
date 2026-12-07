@@ -3,55 +3,37 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lookama Web Starter</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-        background: #0a0a0c;
-        font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif;
-        color: #c9c4d6;
-      }
-      #stage {
-        display: block;
-        width: 100vw;
-        height: 100vh;
-      }
-      #controls {
-        position: fixed;
-        left: 16px;
-        bottom: 16px;
-        display: flex;
-        gap: 8px;
-        align-items: center;
-      }
-      button {
-        font: inherit;
-        color: inherit;
-        background: #1c1b22;
-        border: 1px solid #2e2c38;
-        border-radius: 6px;
-        padding: 6px 12px;
-        cursor: pointer;
-      }
-      button:hover {
-        background: #26242e;
-      }
-      button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-    </style>
+    <meta name="theme-color" content="#141414" />
+    <title>目光照相馆 · Lookama</title>
+    <link rel="stylesheet" href="src/style.css" />
   </head>
   <body>
-    <canvas id="stage"></canvas>
-    <div id="controls">
-      <button id="camera">开启摄像头</button>
-      <button id="preview" hidden>显示画面</button>
-      <span id="status"></span>
-    </div>
+    <main class="scene">
+      <header><h1><i aria-hidden="true"></i>目光照相馆</h1><span id="status" role="status">正在开机</span></header>
+      <div id="studio">
+        <div class="character">
+          <canvas id="stage" aria-hidden="true"></canvas>
+          <div class="speech silent" id="speech"><p id="line" role="status"></p></div>
+        </div>
+        <div id="preview" class="preview" hidden>
+          <span id="face-box" hidden></span><span id="expression-cue" hidden></span>
+        </div>
+      </div>
+      <section id="review" aria-labelledby="review-title" hidden>
+        <h2 id="review-title" tabindex="-1">挑一张喜欢的。</h2>
+        <div id="photos"></div>
+      </section>
+      <footer>
+        <div class="actions">
+          <button id="session-toggle" type="button" class="primary" hidden>开始拍摄</button>
+          <button id="camera-toggle" type="button" disabled>正在开启…</button>
+          <button id="preview-toggle" type="button" aria-controls="preview" hidden>隐藏画面</button>
+          <button id="open-review" type="button" hidden>查看照片</button>
+          <button id="again" type="button" class="primary" hidden>再拍一组</button>
+          <button id="clear" type="button" hidden>清空照片</button>
+        </div>
+      </footer>
+    </main>
     <script type="module" src="src/main.js"></script>
   </body>
 </html>

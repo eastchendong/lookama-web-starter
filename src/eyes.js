@@ -1,12 +1,13 @@
 // 画一对带眼珠的眼睛。几何取自 Lookama 的 engine/two-eyes.ts：
 // 两只眼睛贴在一个看不见的球面上，头转动时眼睛随之透视变形，眼珠在眼白里移动。
 
-import { basis, compose, matrix, rad, transformed } from './math.js'
+import { basis, compose, matrix, rad } from './math.js'
 
 export const style = {
-  background: '#0A0A0C',
-  eye: '#F2EDFF',
-  pupil: '#0A0A0C',
+  eye: '#F6F6F2',
+  pupil: '#141D28',
+  glint: '#33A0D1',
+  blush: '#C52B30',
   pupilSize: 0.42 // 眼珠半径，相对眼白半径
 }
 
@@ -43,19 +44,51 @@ export function twoEyes(stage, look, head, pupilSize = style.pupilSize) {
   })
 }
 
-export function drawEyes(ctx, eyes, colors = style) {
-  for (const e of eyes) {
-    const white = new Path2D()
-    white.arc(0, 0, 1, 0, 2 * Math.PI)
-    const pupil = new Path2D()
-    pupil.arc(e.pupil.x, e.pupil.y, e.pupilSize, 0, 2 * Math.PI)
-    const whitePath = transformed(white, e.frame)
+export function drawEyes(ctx, eyes, colors = style, { lids = [], blush = 0 } = {}) {
+  for (const [index, eye] of eyes.entries()) {
+    const { a, b, c, d, x, y } = eye.frame
     ctx.save()
-    ctx.clip(whitePath)
+    ctx.transform(a, b, c, d, x, y)
+
+    // 眼睑遮住眼球。眨眼时，瞳孔保持圆形。
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(0, 0, 1, 0, 2 * Math.PI)
+    ctx.clip()
+    const opening = lids[index] ?? 1
+    const top = 0.08 - 1.22 * opening
+    const bottom = 0.08 + 1.08 * opening
+    ctx.beginPath()
+    ctx.moveTo(-1.05, top)
+    ctx.quadraticCurveTo(0, top - 0.17, 1.05, top)
+    ctx.lineTo(1.05, bottom)
+    ctx.quadraticCurveTo(0, bottom - 0.17, -1.05, bottom)
+    ctx.closePath()
+    ctx.clip()
     ctx.fillStyle = colors.eye
-    ctx.fill(whitePath)
+    ctx.fillRect(-1, -1, 2, 2)
     ctx.fillStyle = colors.pupil
-    ctx.fill(transformed(pupil, e.frame))
+    ctx.beginPath()
+    ctx.arc(eye.pupil.x, eye.pupil.y, eye.pupilSize, 0, 2 * Math.PI)
+    ctx.fill()
+    if (colors.glint) {
+      ctx.fillStyle = colors.glint
+      ctx.beginPath()
+      ctx.arc(eye.pupil.x - eye.pupilSize * 0.28, eye.pupil.y - eye.pupilSize * 0.34, eye.pupilSize * 0.19, 0, 2 * Math.PI)
+      ctx.fill()
+    }
+    ctx.restore()
+
+    if (blush > 0.01 && colors.blush) {
+      ctx.translate(index ? 0.28 : -0.28, 1.08)
+      ctx.scale(0.62, 0.24)
+      const tint = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+      tint.addColorStop(0, colors.blush)
+      tint.addColorStop(1, 'transparent')
+      ctx.fillStyle = tint
+      ctx.globalAlpha *= blush * 0.76
+      ctx.fillRect(-1, -1, 2, 2)
+    }
     ctx.restore()
   }
 }

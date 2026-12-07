@@ -1,58 +1,40 @@
-# Lookama Web Starter
+# 目光照相馆 · Lookama
 
-一对会看人的眼睛：打开摄像头，眼睛跟着你的脸转；不开摄像头，跟着鼠标转。
+一个给独自拍照的人用的网页照相馆。镜头旁的眼睛会看你站得远不远，歪头给你看，也会在你笑出来的时候按快门。每组拍三张，可以在最后挑喜欢的照片下载。
 
-这是 [Lookama](https://github.com/yate-ge/Lookama) 的网页精简版，给 Agent 虚拟形象交互的工作坊做起点。只保留了双眼的画法（两只眼睛贴在球面上，转头时有透视变形）和视线的缓动（眼珠快速跳到目标，头部稍慢跟上）。表情、眨眼、情绪、空闲动作和 Lookama 自己的交互机制都去掉了，留给你们自己设计。
+## 本地试玩
 
-在线试用：<https://yate-ge.github.io/lookama-web-starter/>
-
-## 运行
-
-不需要安装依赖，任意静态服务器都可以。摄像头只在 `localhost` 或 HTTPS 下可用，直接双击打开 `index.html` 不行。
+在本仓库目录运行，然后打开 <http://localhost:8000/> 并允许摄像头访问。
 
 ```sh
-cd lookama-web-starter
-python3 -m http.server 8000
+python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-然后在浏览器打开 <http://localhost:8000>，点左下角「开启摄像头」。开启后可以点「显示画面」检查人脸框。
+页面打开后先取景。站到画面里，等眼睛开口，歪一下头再摆正即可开始，也可以用「开始拍摄」。可以随时隐藏取景或关闭摄像头。拍满三张会关掉摄像头并打开选片页，也可以提前结束。点一张照片即可保存 JPEG。「再拍一组」会保留前一组。候选照片只在当前页面内存里，刷新、关闭页面或清空后会消失。相片和预览使用同一镜像方向，识别框与文字只显示在预览上。
 
-人脸检测用的 MediaPipe 运行库和模型已经放在 `vendor/` 里，不需要访问 Google 或 CDN。
+## 拍摄流程
 
-## 文件
+| 阶段 | 眼睛怎么引导 | 快门怎么触发 |
+| --- | --- | --- |
+| 取景 | 提醒入镜、靠近、后退或挪向中间 | 开始拍摄前只预览 |
+| 正面照 | 看向镜头，把肩膀放松 | 入镜后站稳约两秒，或露出笑容 |
+| 换角度 | 示范把耳朵稍稍靠向一侧肩膀 | 相对起始角度歪头约 9°，保持约 0.3 秒，或露出新的笑容 |
+| 抓拍 | 说要比谁先笑，自己先眨一只眼 | 笑出来，或单眼闭合约 0.1 秒时抓拍 |
 
-| 文件 | 内容 |
-|---|---|
-| `src/main.js` | 读取输入、决定看哪里、每帧绘制。**从这里开始改** |
-| `src/eyes.js` | 双眼的几何和绘制，颜色和眼珠大小在 `style` 里 |
-| `src/look.js` | 视线缓动：眼珠扫视、头部跟随 |
-| `src/camera.js` | 摄像头和人脸检测，输出归一化的人脸位置 |
-| `src/math.js` | 矩阵和三维朝向的小工具 |
+后两拍约六秒还没等到动作，就改请人看着镜头。继续站稳也能拍完。一次持续的笑只触发一次微笑抓拍，各张之间留出回稳的时间。脸离开画面时暂停姿势计时，回来后重新取景。
 
-## 从哪里接入你的机制
+## 课堂可以验证什么
 
-`src/main.js` 里的 `decide(inputs)` 是唯一的决策：有人脸看人脸，没有就看鼠标。它每帧拿到
+设想一个第一次进自助照相馆、没有事先找拍照教程的人。镜头旁一次只示范一个动作，能不能让他少花时间想姿势，最后多带走一张自己喜欢的照片？可以让同学分别体验普通倒计时和眼睛引导两种拍法，交替安排先后顺序，给每种拍法相同的张数，再让本人选片并说说原因。这是有待试玩验证的设计假设。
 
-```js
-inputs = {
-  time,    // 秒
-  faces,   // [{ x, y, width, height, score }]，0–1，画面未镜像
-  mouse,   // 鼠标位置（像素）或 null
-  center,  // 眼睛中心（像素）
-  scale    // 眼睛的缩放
-}
-```
+- Lee 与 Lee 的 Cheese Cam 在相机上显示表情图标，研究被拍者的面部动作会怎样回应。我们的歪头示范借用了这个思路。[CHI EA 2009](https://doi.org/10.1145/1520340.1520654)
+- Adamson 等人的机器人摄影师实验中，幽默互动引出了更多自发微笑，参与者对照片质量的评价仍有分歧。这也是本项目保留实时取景和本人选片的原因。[HRI 2020 论文](https://interactive-machines.gitlab.io/assets/papers/adamson-HRI20.pdf)
 
-返回眼睛要看的方向 `{ x, y }`（向右、向下为正，大致在 -1 到 1 之间）。要表达状态，可以改 `style.eye`、`style.pupil`，或给 `twoEyes()` 传不同的 `pupilSize`。
+## 从哪里改
 
-几种常见的接法，从简单到复杂：
+- `src/booth.js` 管理取景、姿势、快门条件和眼睛的表演。
+- `src/expressions.js` 从连续视频帧识别眨眼、微笑和眉部动作。
+- `src/camera.js` 通过本地 MediaPipe Face Landmarker 读取脸框、头部倾角与表情分数，从原始视频帧生成 JPEG。
+- `src/main.js` 连接摄像头、画布、气泡和本地选片页。`src/eyes.js` 和 `src/look.js` 负责眼睛绘制与视线缓动。
 
-- **规则**：在 `decide()` 里写 if else，比如人脸很大（`face.width > 0.4`，离得近）时看向别处。
-- **状态机**：在 `decide()` 外面记一个 `state`（如 `idle`、`noticing`、`engaged`），按输入和停留时间切换，每个状态对应一种看法。
-- **更多感知**：MediaPipe 还有 Face Landmarker（头部朝向、视线、表情）、Hand Landmarker、Pose Landmarker，换掉 `camera.js` 里的检测器即可；手机上还可以用 `DeviceOrientationEvent` 读重力感应。
-- **意图分类**：用 Teachable Machine 等工具训练一个分类模型，把分类结果作为 `inputs` 的一项。
-- **大模型理解**：定时把画面或事件发给多模态大模型，让它判断情境，返回一个状态名再交给状态机。注意不要把 API key 写进前端代码或提交到仓库。
-
-## 许可
-
-代码以 MIT 许可发布，几何与缓动取自 Lookama。`vendor/mediapipe/` 为 Google MediaPipe，按 Apache 2.0 许可分发，见该目录下的 LICENSE。
+基于 [Lookama 工作坊原版](https://github.com/yate-ge/lookama-web-starter)。代码使用 MIT 许可。`vendor/mediapipe/` 包含随原版分发的运行库及[人脸模型](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)，运行时从本地加载。许可信息见该目录。
